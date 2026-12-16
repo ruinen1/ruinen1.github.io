@@ -1,0 +1,43 @@
+# Waakhond: controleert elke dag of de ophaaltaak in Supabase nog werkt.
+# Mislukt deze controle, dan stuurt GitHub automatisch een e-mail naar de eigenaar.
+# De wekelijkse hartslag-commit voorkomt dat GitHub geplande taken uitzet (na 60 dagen zonder activiteit).
+name: Waakhond
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Laatst geslaagde ophaalronde controleren
+        env:
+          URL: https://fjflshepxnizrcrhxgqs.supabase.co/rest/v1/sitestatus?select=laatst_gelukt,storing
+          KEY: sb_publishable_7J2aWivHKzZCOKsaBHXiUQ_oo3j-hek
+        run: |
+          status=$(curl -sf "$URL" -H "apikey: $KEY")
+          echo "$status"
+          laatst=$(echo "$status" | jq -r '.[0].laatst_gelukt')
+          uren=$(( ( $(date +%s) - $(date -d "$laatst" +%s) ) / 3600 ))
+          echo "Laatst gelukt: $uren uur geleden"
+          if [ "$uren" -gt 72 ]; then
+            echo "::error::De ophaaltaak is al $uren uur niet gelukt. Kijk in Supabase bij ophaalrondes wat er misgaat."
+            exit 1
+          fi
+  hartslag:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 9 * * *'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wekelijkse hartslag (alleen op maandag)
+        run: |
+          if [ "$(date +%u)" = "1" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            date -u +%Y-%m-%dT%H:%M:%SZ > .hartslag
+            git config user.name "ruinen1-waakhond"
+            git config user.email "voetbal.ruinen.1@gmail.com"
+            git add .hartslag
+            git commit -m "Hartslag" || true
+            git push
+          fi
