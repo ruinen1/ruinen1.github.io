@@ -157,3 +157,9 @@ b.jarig { font: 700 24px/1.1 var(--cijfers); color: var(--navy); }
 .rij.ik b { color: var(--blauw); }
 .vj-eigen { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 4px; }
 span.veld { font-size: 12px; color: var(--stil); font-weight: 500; }
+.embleem.metlogo { background: #fff; box-shadow: inset 0 0 0 1px var(--lijn); }
+.minilogo { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
+.leeg-logo { display: inline-block; }
+.metlogo-naam { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.metlogo-naam.rechts { flex-direction: row-reverse; justify-self: end; text-align: right; }
+.tabel .minilogo { width: 18px; height: 18px; }
