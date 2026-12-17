@@ -76,6 +76,65 @@
   }
   const TAAK = { koeljoppe: 'Kratje bier', hapjes: 'Hapjes' };
   const taakVan = (w) => (w.ruinen_thuis ? 'koeljoppe' : 'hapjes');
+  // ---------- Verjaardagen (alleen dag en maand) ----------
+  const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  const verjaardagTekst = (s) => `${s.verjaardag_dag} ${MAANDEN[s.verjaardag_maand - 1]}`;
+  function dagenTotVerjaardag(s) {
+    const [j, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
+    const vandaag = Date.UTC(j, m - 1, d);
+    const datum = (jaar) => {
+      const schrikkel = (jaar % 4 === 0 && jaar % 100 !== 0) || jaar % 400 === 0;
+      const dag = s.verjaardag_maand === 2 && s.verjaardag_dag === 29 && !schrikkel ? 28 : s.verjaardag_dag;
+      return Date.UTC(jaar, s.verjaardag_maand - 1, dag);
+    };
+    const t = datum(j) >= vandaag ? datum(j) : datum(j + 1);
+    return Math.round((t - vandaag) / 864e5);
+  }
+  const wanneerJarig = (n) => (n === 0 ? 'vandaag' : n === 1 ? 'morgen' : `over ${n} dagen`);
+  const metVerjaardag = () => st.spelers.filter((s) => s.actief && !s.gast && s.verjaardag_dag && s.verjaardag_maand)
+    .map((s) => ({ ...s, over: dagenTotVerjaardag(s) })).sort((a, b) => a.over - b.over || a.naam.localeCompare(b.naam));
+  // Dag- en maandkeuze; geeft [element, () => {dag, maand}] terug
+  function verjaardagKiezer(s, id) {
+    const dag = h('select', { id: id + '-dag', 'aria-label': 'Dag' }, h('option', { value: '', text: 'Dag' }),
+      Array.from({ length: 31 }, (_, i) => h('option', { value: i + 1, text: i + 1, selected: s?.verjaardag_dag === i + 1 })));
+    const maand = h('select', { id: id + '-maand', 'aria-label': 'Maand' }, h('option', { value: '', text: 'Maand' }),
+      MAANDEN.map((n, i) => h('option', { value: i + 1, text: n, selected: s?.verjaardag_maand === i + 1 })));
+    const waarde = () => {
+      if (!dag.value && !maand.value) return { dag: null, maand: null };
+      if (!dag.value || !maand.value) throw new Error('Kies zowel een dag als een maand');
+      const d = Number(dag.value), m = Number(maand.value);
+      if (d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) throw new Error(`${MAANDEN[m - 1]} heeft geen ${d} dagen`);
+      return { dag: d, maand: m };
+    };
+    return [h('div', { class: 'raster2' }, dag, maand), waarde];
+  }
+  function blokVerjaardagen() {
+    if (!st.onderdelen.verjaardagen) return null;
+    const lijst = metVerjaardag().filter((s) => s.over <= 7);
+    if (!lijst.length) return null;
+    const vandaag = lijst.filter((s) => s.over === 0);
+    const straks = lijst.filter((s) => s.over > 0);
+    return kaart(vandaag.length ? { class: 'accent' } : {}, kaartKop(vandaag.length ? 'Jarig vandaag 🎉' : 'Binnenkort jarig'),
+      vandaag.length ? h('b', { class: 'jarig', text: vandaag.map((s) => s.naam).join(' & ') }) : null,
+      straks.map((s) => h('div', { class: 'rij' }, h('span', { class: 'groei', text: s.naam }), h('span', { class: 'klein', text: `${verjaardagTekst(s)} · ${wanneerJarig(s.over)}` }))),
+      h('a', { href: '#/verjaardagen', class: 'klein', text: 'Alle verjaardagen →' }));
+  }
+  async function paginaVerjaardagen() {
+    if (!isTeamlid()) return paginaInloggen();
+    const lijst = metVerjaardag();
+    const onbekend = st.spelers.filter((s) => s.actief && !s.gast && !s.verjaardag_dag);
+    return [
+      kaart({}, kaartKop('Verjaardagen', 'eerstvolgende bovenaan'),
+        lijst.length ? lijst.map((s) => h('div', { class: 'rij' + (s.id === st.profiel?.speler_id ? ' ik' : '') },
+          h('span', { class: 'groei' }, h('b', { text: s.naam + (s.over === 0 ? ' 🎉' : '') }), h('span', { class: 'sub', text: verjaardagTekst(s) })),
+          h('span', { class: s.over <= 7 ? 'etiket' : 'klein', text: wanneerJarig(s.over) })))
+          : h('p', { class: 'leeg', text: 'Nog geen verjaardagen ingevuld.' })),
+      onbekend.length ? kaart({}, kaartKop('Nog niet ingevuld', `${onbekend.length}`), h('p', { class: 'klein', text: onbekend.map((s) => s.naam).join(', ') }),
+        h('p', { class: 'klein', text: isBeheerder() ? 'Vul ze in bij Beheer → Spelerslijst (potloodje), of laat spelers het zelf doen bij Meer → Account.' : 'Je eigen verjaardag vul je in bij Meer → Account.' }),
+        isBeheerder() ? h('a', { href: '#/beheer/spelers', class: 'klein', text: 'Naar de spelerslijst →' }) : null) : null,
+    ];
+  }
+
   const routeLink = (plek) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(plek)}`;
   const kaartKop = (label, rechts, extra) => h('div', { class: 'kaart-kop' }, h('h3', { class: 'label', text: label }), rechts || extra ? h('span', { class: 'kop-rechts' }, rechts ? h('span', { class: 'klein', text: rechts }) : null, extra || null) : null);
   // Klein rond icoon: link (href) of knop (onclick)
@@ -86,7 +145,7 @@
 
   // ---------- Toestand ----------
   const st = { sessie: null, profiel: null, instellingen: {}, onderdelen: {}, spelers: [] };
-  const open = { regel: null, account: null };   // welk item staat opengeklapt om te bewerken
+  const open = { regel: null, account: null, speler: null };   // welk item staat opengeklapt om te bewerken
   const isTeamlid = () => st.profiel?.status === 'actief';
   const isBeheerder = () => isTeamlid() && st.profiel?.rol === 'beheerder';
 
@@ -231,6 +290,7 @@
 
     if (isTeamlid()) {
       blokken.push(...await blokkenExtra(volgende, d.wedstrijden));
+      blokken.push(blokVerjaardagen());
       blokken.push(await blokOpvallend());
     } else {
       blokken.push(kaart({ class: 'donker' }, h('h3', { class: 'label', text: 'Voor teamleden' }),
@@ -638,10 +698,22 @@
     if (o.koeljoppe) links.push(['#/kratje', 'Kratje bier & hapjes', 'Rooster en telling']);
     if (o.statuten) links.push(['#/statuten', 'Statuten', 'De regels en hun prijs']);
     if (o.blakers) links.push(['#/blakers', 'Blakers', 'Openstaand en archief']);
-    links.push(['#/app', 'Op je beginscherm', 'Installeer als app']);
+    if (o.verjaardagen) links.push(['#/verjaardagen', 'Verjaardagen', 'Wie is er binnenkort jarig']);
+    if (!alsApp()) links.push(['#/app', 'Op je beginscherm', 'Installeer als app']);
     const blokken = [kaart({}, links.map(([href, t, sub]) => h('a', { class: 'rij', href, style: null }, h('span', {}, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }))))];
     if (o.agenda !== false) blokken.push(await blokAgenda());
+    const ik = st.spelers.find((s) => s.id === st.profiel.speler_id);
+    let mijnVerjaardag = null;
+    if (o.verjaardagen && ik) {
+      const [kiezer, waarde] = verjaardagKiezer(ik, 'mijn-vj');
+      mijnVerjaardag = h('div', { class: 'vj-eigen' }, h('span', { class: 'veld' }, 'Mijn verjaardag (alleen dag en maand)'), kiezer,
+        h('button', { class: 'knop rand', text: 'Verjaardag opslaan', onclick: async () => {
+          try { const v = waarde(); await vraag(sb.rpc('zet_mijn_verjaardag', { p_dag: v.dag, p_maand: v.maand })); await laadGebruiker(); melding('Verjaardag opgeslagen'); toon(); }
+          catch (e) { melding(e.message); }
+        } }));
+    }
     blokken.push(kaart({}, kaartKop('Account'), h('p', { class: 'klein', text: `Ingelogd als ${st.profiel.email}${st.profiel.speler_id ? ' · ' + spelerNaam(st.profiel.speler_id) : ''}` }),
+      mijnVerjaardag,
       h('button', { class: 'knop stil', text: 'Uitloggen', onclick: uitloggen })));
     return blokken;
   }
@@ -670,13 +742,17 @@
   }
 
   function paginaApp() {
+    if (alsApp()) return [kaart({}, h('h2', { class: 'titel', text: 'Al geïnstalleerd' }), h('p', { text: 'Je gebruikt de site al als app. Er hoeft niets meer te gebeuren.' }))];
     return [kaart({}, h('h2', { class: 'titel', text: 'Op je beginscherm' }),
       h('p', { text: 'Installeer de site als app: dan opent hij schermvullend, zonder adresbalk.' }),
       installatieKnop()),
     kaart({}, kaartKop('iPhone'), h('ol', {}, h('li', { text: 'Open de site in Safari' }), h('li', { text: 'Tik op Deel' }), h('li', { text: 'Kies Zet op beginscherm' }))),
     kaart({}, kaartKop('Android'), h('ol', {}, h('li', { text: 'Open de site in Chrome' }), h('li', { text: 'Tik op Installeren, of op het menu ⋮' }), h('li', { text: 'Kies App installeren' })))];
   }
+  // Draait de site als geïnstalleerde app (vanaf het beginscherm)?
+  const alsApp = () => window.matchMedia?.('(display-mode: standalone)').matches || window.matchMedia?.('(display-mode: fullscreen)').matches || window.navigator.standalone === true;
   let installPrompt = null;
+  window.addEventListener('appinstalled', () => { installPrompt = null; toon(); });
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
   function installatieKnop() {
     if (!installPrompt) return null;
@@ -951,8 +1027,27 @@
           await vraag(sb.from('spelers').insert({ naam: naam.value.trim() })); await laadGebruiker(); toon();
         } })),
       kaart({}, kaartKop('Spelers', 'actief · gast · kan rijden'), h('p', { class: 'klein', text: 'Nieuwe spelers van de wedstrijdpagina\'s op vvruinen.nl komen er vanzelf bij.' }),
-        spelers.map((s) => h('div', { class: 'rij' }, h('span', {}, h('b', { text: s.naam }), h('span', { class: 'sub', text: [s.functie, s.aangemaakt_door === 'ophaaltaak' ? 'automatisch' : null].filter(Boolean).join(' · ') })),
-          h('span', { class: 'knoppen' }, schakel(s, 'actief', 'actief'), schakel(s, 'gast', 'gast'), schakel(s, 'kan_rijden', 'kan rijden'))))),
+        spelers.map((s) => {
+          const rij = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: s.naam }), h('span', { class: 'sub', text: [s.functie, s.aangemaakt_door === 'ophaaltaak' ? 'automatisch' : null, s.verjaardag_dag ? '🎂 ' + verjaardagTekst(s) : null].filter(Boolean).join(' · ') })),
+            h('span', { class: 'knoppen' }, schakel(s, 'actief', 'actief'), schakel(s, 'gast', 'gast'), schakel(s, 'kan_rijden', 'kan rijden')),
+            icoonKnop(ICOON.potlood, `${s.naam} bewerken`, () => { open.speler = open.speler === s.id ? null : s.id; toon(); }));
+          if (open.speler !== s.id) return rij;
+          const naamVeld = h('input', { type: 'text', value: s.naam, maxlength: 60, 'aria-label': 'Naam' });
+          const [kiezer, waarde] = verjaardagKiezer(s, 'vj-' + s.id);
+          return h('div', { class: 'kaart bewerk', style: null }, rij,
+            h('label', { class: 'veld' }, 'Naam', naamVeld),
+            h('span', { class: 'veld' }, 'Verjaardag (alleen dag en maand)'), kiezer,
+            h('div', { class: 'knoppen' },
+              h('button', { class: 'knop', text: 'Opslaan', onclick: async () => {
+                try {
+                  const v = waarde();
+                  if (naamVeld.value.trim().length < 2) throw new Error('Vul een naam in');
+                  await vraag(sb.from('spelers').update({ naam: naamVeld.value.trim(), verjaardag_dag: v.dag, verjaardag_maand: v.maand }).eq('id', s.id));
+                  open.speler = null; await laadGebruiker(); melding('Opgeslagen'); toon();
+                } catch (e) { melding(e.message); }
+              } }),
+              h('button', { class: 'knop stil', text: 'Annuleren', onclick: () => { open.speler = null; toon(); } })));
+        })),
     ];
   }
 
@@ -1032,7 +1127,7 @@
       vraag(sb.from('wijzigingen').select('*').order('op', { ascending: false }).limit(8)),
     ]);
     const zetInstelling = async (sleutel, waarde) => { await vraag(sb.from('instellingen').upsert({ sleutel, waarde })); await laadGebruiker(); melding('Opgeslagen'); toon(); };
-    const onderdelen = [['agenda', 'Agenda-abonnement'], ['afmelden', 'Afmelden'], ['rijschema', 'Rijschema'], ['kantine', 'Kantinedienst'], ['koeljoppe', 'Kratje bier & hapjes'], ['blakers', 'Blakers'], ['statuten', 'Statuten']];
+    const onderdelen = [['agenda', 'Agenda-abonnement'], ['afmelden', 'Afmelden'], ['rijschema', 'Rijschema'], ['kantine', 'Kantinedienst'], ['koeljoppe', 'Kratje bier & hapjes'], ['blakers', 'Blakers'], ['statuten', 'Statuten'], ['verjaardagen', 'Verjaardagen'], ['verjaardagen_agenda', 'Verjaardagen in agenda-abonnement']];
     const getal = (sleutel, label) => {
       const el = h('input', { type: 'number', min: 0, max: 300, value: st.instellingen[sleutel] ?? '', id: 'i-' + sleutel });
       el.addEventListener('change', () => zetInstelling(sleutel, Number(el.value)));
@@ -1101,7 +1196,7 @@
   const ROUTES = [
     [/^$/, paginaTeam, 'Ruinen 1'], [/^programma$/, paginaProgramma, 'Programma'], [/^stand$/, paginaStand, 'Stand'],
     [/^statistieken$/, paginaStatistieken, 'Statistieken'], [/^meer$/, paginaMeer, 'Meer'], [/^app$/, paginaApp, 'Op je beginscherm'],
-    [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^statuten$/, paginaStatuten, 'Statuten'], [/^kratje$/, paginaKratje, 'Kratje bier & hapjes'], [/^blakers$/, paginaBlakers, 'Blakers'],
+    [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^statuten$/, paginaStatuten, 'Statuten'], [/^kratje$/, paginaKratje, 'Kratje bier & hapjes'], [/^blakers$/, paginaBlakers, 'Blakers'], [/^verjaardagen$/, paginaVerjaardagen, 'Verjaardagen'],
     [/^w\/([0-9a-f-]{36})$/, paginaWedstrijd, 'Wedstrijd'], [/^beheer$/, paginaBeheer, 'Beheer'], [/^beheer\/w\/([0-9a-f-]{36})$/, paginaWedstrijdBeheer, 'Wedstrijd invoeren'],
     [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'], [/^beheer\/toegang$/, paginaToegang, 'Toegang'],
     [/^beheer\/opvallend$/, paginaOpvallend, 'Opvallend'], [/^beheer\/regels$/, paginaRegels, 'Regels en onderdelen'],
