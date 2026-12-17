@@ -122,3 +122,20 @@ a.rij { color: inherit; text-decoration: none; }
 .rij .groei { flex: 1; min-width: 0; }
 .rij .vast { width: 48px; flex-shrink: 0; }
 .rij .nr + .groei { margin-left: 2px; }
+
+/* Toevoegingen december 2026 */
+.vorm { display: flex; align-items: center; gap: 6px; }
+.vorm .klein { margin-right: 2px; }
+.bol { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 700 14px/1 var(--cijfers); color: #fff; }
+.bol.W { background: var(--groen); } .bol.G { background: #8A93A6; } .bol.V { background: var(--rood); }
+.cijfer.uitslag { padding: 3px 8px; border-radius: 6px; font-size: 20px; }
+.cijfer.uitslag.W { background: #E7F5EE; color: var(--groen); } .cijfer.uitslag.G { background: var(--grond); } .cijfer.uitslag.V { background: #FDECEA; color: var(--rood); }
+.afgelast b { text-decoration: line-through; color: var(--stil); }
+.klein-knop { min-height: 34px; padding: 0 12px; font-size: 13px; flex-shrink: 0; }
+.plek .groei { flex: 1; min-width: 0; }
+a.uitslagregel { color: inherit; text-decoration: none; }
+h2.tussenkop { font: 700 22px/1 var(--cijfers); color: var(--navy); margin: 8px 0 -4px; text-transform: uppercase; letter-spacing: .02em; }
+.etiket.goud { background: #FFF3CC; color: #7A5A00; }
+.groot-etiket { font-size: 13px; padding: 5px 10px; border-radius: 14px; }
+.chip[disabled] { opacity: .45; cursor: default; }
+.tabel tr.wij td:first-child { box-shadow: inset 3px 0 0 var(--blauw); }
