@@ -238,7 +238,7 @@
     if (o.koeljoppe && volgende) {
       const wie = perWedstrijd(volgende.id, 'koeljoppe');
       const geweest = [...new Set(rollen.filter((r) => r.rol === 'koeljoppe').filter((r) => new Date(wedstrijden.find((w) => w.id === r.wedstrijd_id)?.aftrap).getTime() < nu).map((r) => spelerNaam(r.speler_id)))];
-      uit.push(kaart({}, kaartKop('Koeljoppe', kortDatum(volgende.aftrap)), h('b', { text: wie.join(', ') || 'Nog niet ingedeeld' }),
+      uit.push(kaart({}, kaartKop('Kratje bier', kortDatum(volgende.aftrap)), h('b', { text: wie.join(', ') || 'Nog niet ingedeeld' }),
         geweest.length ? h('p', { class: 'klein', text: `Al geweest: ${geweest.join(', ')}` }) : null));
     }
     if (o.rijschema) {
@@ -590,7 +590,7 @@
           return h('div', { class: 'goalrij' }, h('span'), sp, kl, h('button', { class: 'knop gevaar', 'aria-label': 'Kaart verwijderen', text: '×', onclick: () => { m.kaarten.splice(i, 1); teken(); } }));
         }), h('button', { class: 'knop stil', text: '+ Kaart', onclick: () => { m.kaarten.push({ speler_id: '', kleur: 'geel' }); teken(); } })),
         blokRol('vlagger', 'Vlagger(s)'),
-        st.onderdelen.koeljoppe ? blokRol('koeljoppe', 'Koeljoppe') : null,
+        st.onderdelen.koeljoppe ? blokRol('koeljoppe', 'Kratje bier') : null,
         st.onderdelen.rijschema && !w.ruinen_thuis ? blokRol('rijder', 'Rijders', (s) => s.kan_rijden) : null,
         st.onderdelen.kantine && w.ruinen_thuis ? blokRol('kantine', 'Kantinedienst') : null,
         kaart({}, kaartKop('Verzameltijd', 'leeg = standaard'), h('input', { type: 'time', 'aria-label': 'Verzameltijd', value: w.verzameltijd ? tijd(w.verzameltijd) : '', onchange: (e) => { m.verzameltijd = e.target.value; } }),
@@ -715,7 +715,7 @@
       vraag(sb.from('wijzigingen').select('*').order('op', { ascending: false }).limit(8)),
     ]);
     const zetInstelling = async (sleutel, waarde) => { await vraag(sb.from('instellingen').upsert({ sleutel, waarde })); await laadGebruiker(); melding('Opgeslagen'); toon(); };
-    const onderdelen = [['agenda', 'Agenda-abonnement'], ['afmelden', 'Afmelden'], ['rijschema', 'Rijschema'], ['kantine', 'Kantinedienst'], ['koeljoppe', 'Koeljoppe'], ['blakers', 'Blakers'], ['statuten', 'Statuten']];
+    const onderdelen = [['agenda', 'Agenda-abonnement'], ['afmelden', 'Afmelden'], ['rijschema', 'Rijschema'], ['kantine', 'Kantinedienst'], ['koeljoppe', 'Kratje bier'], ['blakers', 'Blakers'], ['statuten', 'Statuten']];
     const getal = (sleutel, label) => {
       const el = h('input', { type: 'number', min: 0, max: 300, value: st.instellingen[sleutel] ?? '', id: 'i-' + sleutel });
       el.addEventListener('change', () => zetInstelling(sleutel, Number(el.value)));
