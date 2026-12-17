@@ -141,3 +141,15 @@ h2.tussenkop { font: 700 22px/1 var(--cijfers); color: var(--navy); margin: 8px 
 .tabel tr.wij td:first-child { box-shadow: inset 3px 0 0 var(--blauw); }
 .etiket.groen { background: #E7F5EE; color: var(--groen); }
 .icoonknop { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--blauw); flex-shrink: 0; margin-left: 4px; } .icoonknop:hover { background: var(--blauw-licht); } .icoonknop svg { width: 18px; height: 18px; }
+.kop-rechts { display: inline-flex; align-items: center; gap: 2px; }
+.rij.kaal { border: 0; padding-top: 0; padding-bottom: 0; }
+.etiket.grijs { background: var(--grond); color: var(--stil); }
+button.etiket.tik { border: 0; cursor: pointer; font-family: inherit; min-height: 28px; padding: 4px 10px; }
+.gedimd { opacity: .55; }
+.kaart.bewerk { box-shadow: inset 0 0 0 2px var(--blauw-licht); }
+.meer-menu summary { list-style: none; cursor: pointer; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--blauw); }
+.meer-menu summary::-webkit-details-marker { display: none; }
+.meer-menu summary svg { width: 20px; height: 20px; }
+.meer-menu[open] summary { background: var(--blauw-licht); }
+button.icoonknop { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; }
+.meer-menu summary svg { stroke-width: 3.5; stroke-linecap: round; }
