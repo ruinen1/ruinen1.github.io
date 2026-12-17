@@ -42,7 +42,7 @@
     meer: 'M5 12h.01M12 12h.01M19 12h.01',
     beheer: 'M12 8a4 4 0 1 0 0 .01M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
     slot: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3',
-    plek: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z', potlood: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+    plek: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z', potlood: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', prullen: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   };
   const fmt = (ts, opties) => new Intl.DateTimeFormat('nl-NL', { timeZone: TZ, ...opties }).format(new Date(ts));
   const dagDatum = (ts) => fmt(ts, { weekday: 'short', day: 'numeric', month: 'long' });
@@ -77,10 +77,16 @@
   const TAAK = { koeljoppe: 'Kratje bier', hapjes: 'Hapjes' };
   const taakVan = (w) => (w.ruinen_thuis ? 'koeljoppe' : 'hapjes');
   const routeLink = (plek) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(plek)}`;
-  const kaartKop = (label, rechts) => h('div', { class: 'kaart-kop' }, h('h3', { class: 'label', text: label }), rechts ? h('span', { class: 'klein', text: rechts }) : null);
+  const kaartKop = (label, rechts, extra) => h('div', { class: 'kaart-kop' }, h('h3', { class: 'label', text: label }), rechts || extra ? h('span', { class: 'kop-rechts' }, rechts ? h('span', { class: 'klein', text: rechts }) : null, extra || null) : null);
+  // Klein rond icoon: link (href) of knop (onclick)
+  const icoonKnop = (icoon, label, doel) => typeof doel === 'string'
+    ? h('a', { class: 'icoonknop', href: doel, 'aria-label': label, title: label }, svg(icoon))
+    : h('button', { class: 'icoonknop', type: 'button', 'aria-label': label, title: label, onclick: doel }, svg(icoon));
+  const potlood = (doel, label = 'Bewerken') => (isBeheerder() ? icoonKnop(ICOON.potlood, label, doel) : null);
 
   // ---------- Toestand ----------
   const st = { sessie: null, profiel: null, instellingen: {}, onderdelen: {}, spelers: [] };
+  const open = { regel: null, account: null };   // welk item staat opengeklapt om te bewerken
   const isTeamlid = () => st.profiel?.status === 'actief';
   const isBeheerder = () => isTeamlid() && st.profiel?.rol === 'beheerder';
 
@@ -273,7 +279,7 @@
       const wie = perWedstrijd(volgendeTaak.id, taak);
       const opm = (await vraag(sb.from('taakrooster').select('opmerking').eq('wedstrijd_id', volgendeTaak.id)))[0]?.opmerking;
       const ikBen = st.profiel?.speler_id && rollen.some((r) => r.wedstrijd_id === volgendeTaak.id && r.rol === taak && r.speler_id === st.profiel.speler_id);
-      uit.push(kaart(ikBen ? { class: 'accent' } : {}, kaartKop(TAAK[taak], `${kortDatum(volgendeTaak.aftrap)} · ${tegenstander(volgendeTaak)}`),
+      uit.push(kaart(ikBen ? { class: 'accent' } : {}, kaartKop(TAAK[taak], `${kortDatum(volgendeTaak.aftrap)} · ${tegenstander(volgendeTaak)}`, potlood(`#/beheer/w/${volgendeTaak.id}`, 'Personen wijzigen')),
         h('b', { text: wie.join(' & ') || opm || 'Nog niet ingedeeld' }),
         ikBen ? h('p', { class: 'klein', text: taak === 'hapjes' ? 'Jij bent aan de beurt: samen zorgen voor hapjes voor in de trein naar deze uitwedstrijd.' : 'Jij bent aan de beurt: samen een kratje bier meenemen naar deze thuiswedstrijd.' }) : null,
         h('a', { href: '#/kratje', class: 'klein', text: 'Rooster en telling →' })));
@@ -282,13 +288,13 @@
       const uitw = wedstrijden.filter((w) => !w.ruinen_thuis && w.status === 'gepland' && new Date(w.aftrap).getTime() > nu).slice(0, 3);
       if (uitw.length) uit.push(kaart({}, kaartKop('Rijden', 'uitwedstrijden'), uitw.map((w) => h('div', { class: 'rij' },
         h('span', {}, h('b', { text: `${kortDatum(w.aftrap)} bij ${w.thuisteam}` }), h('span', { class: 'sub', text: w.tijd_bekend ? `vertrek ${tijd(verzameltijd(w))}` : 'tijd volgt' })),
-        h('span', { class: 'klein', text: perWedstrijd(w.id, 'rijder').join(', ') || 'nog niet ingedeeld' })))));
+        h('span', { class: 'klein', text: perWedstrijd(w.id, 'rijder').join(', ') || 'nog niet ingedeeld' }), potlood(`#/beheer/w/${w.id}`, 'Rijders wijzigen')))));
     }
     if (o.kantine) {
       const thuis = wedstrijden.filter((w) => w.ruinen_thuis && w.status === 'gepland' && new Date(w.aftrap).getTime() > nu).slice(0, 3);
       const melding = st.instellingen.kantine_melding;
       uit.push(kaart({}, kaartKop('Kantine', 'thuiswedstrijden'), melding ? h('p', { text: melding }) : null,
-        thuis.map((w) => h('div', { class: 'rij' }, h('span', { text: kortDatum(w.aftrap) }), h('span', { class: 'klein', text: perWedstrijd(w.id, 'kantine').join(', ') || 'nog niet ingedeeld' })))));
+        thuis.map((w) => h('div', { class: 'rij' }, h('span', { class: 'groei', text: kortDatum(w.aftrap) }), h('span', { class: 'klein', text: perWedstrijd(w.id, 'kantine').join(', ') || 'nog niet ingedeeld' }), potlood(`#/beheer/w/${w.id}`, 'Kantinedienst wijzigen')))));
     }
     return uit;
   }
@@ -342,7 +348,7 @@
     const w = d.wedstrijden.find((x) => x.id === id);
     if (!w) return [kaart({}, h('p', { class: 'leeg', text: 'Wedstrijd niet gevonden.' }))];
     const blokken = [kaart({},
-      h('p', { class: 'klein', text: `${dagDatum(w.aftrap)} · ${w.soort} · ${w.ruinen_thuis ? 'thuis' : 'uit'}` }),
+      h('div', { class: 'rij kaal' }, h('span', { class: 'klein groei', text: `${dagDatum(w.aftrap)} · ${w.soort} · ${w.ruinen_thuis ? 'thuis' : 'uit'}` }), potlood(`#/beheer/w/${w.id}`, 'Wedstrijd bewerken')),
       h('div', { class: 'uitslagregel' }, h('span', { text: w.thuisteam }),
         h('span', { class: 'score', text: isGespeeld(w) ? `${w.goals_thuis} – ${w.goals_uit}` : (w.tijd_bekend ? tijd(w.aftrap) : '–') }), h('span', { text: w.uitteam })))];
     if (!isTeamlid()) {
@@ -374,7 +380,6 @@
     }
     const vlag = rollen.filter((r) => r.rol === 'vlagger').map((r) => spelerNaam(r.speler_id));
     if (vlag.length) blokken.push(kaart({}, kaartKop('Vlagger'), h('p', { text: vlag.join(', ') })));
-    if (isBeheerder()) blokken.push(h('a', { class: 'knop rand', href: `#/beheer/w/${id}`, text: 'Bewerken' }));
     return blokken;
   }
 
@@ -647,10 +652,13 @@
       h('p', { class: 'klein', text: 'Alle wedstrijden met verzameltijd en adres in je telefoonagenda. Wijzigingen en afgelastingen komen er vanzelf in. Deel deze link niet: hij is persoonlijk.' }),
       url ? [h('a', { class: 'knop', href: url.replace(/^https:/, 'webcal:'), text: 'Toevoegen aan agenda' }),
         h('button', { class: 'knop stil', text: 'Link kopiëren', onclick: async () => { await navigator.clipboard.writeText(url); melding('Link gekopieerd'); } }),
-        h('button', { class: 'knop gevaar', text: 'Nieuwe link maken (oude stopt)', onclick: async () => {
-          await vraag(sb.from('agenda_sleutels').delete().eq('profiel_id', st.profiel.id));
-          await vraag(sb.from('agenda_sleutels').insert({ profiel_id: st.profiel.id })); toon();
-        } })]
+        h('details', { class: 'meer-menu' }, h('summary', { 'aria-label': 'Meer opties', title: 'Meer opties' }, svg(ICOON.meer)),
+          h('p', { class: 'klein', text: 'Denk je dat iemand anders je link heeft? Maak een nieuwe; de oude werkt dan niet meer.' }),
+          h('button', { class: 'knop gevaar', text: 'Nieuwe link maken (oude stopt)', onclick: async () => {
+            if (!confirm('Nieuwe agendalink maken? De oude link stopt; je moet de agenda opnieuw toevoegen.')) return;
+            await vraag(sb.from('agenda_sleutels').delete().eq('profiel_id', st.profiel.id));
+            await vraag(sb.from('agenda_sleutels').insert({ profiel_id: st.profiel.id })); toon();
+          } }))]
         : h('button', { class: 'knop', text: 'Maak mijn agendalink', onclick: async () => { await vraag(sb.from('agenda_sleutels').insert({ profiel_id: st.profiel.id })); toon(); } }));
   }
   async function uitloggen() {
@@ -738,6 +746,8 @@
       regels.length ? regels.map((r, i) => h('div', { class: 'rij' }, h('span', { class: 'nr', text: i + 1 }), h('span', { class: 'groei', text: r.tekst }), h('span', { class: 'cijfer', text: r.prijs }))) : h('p', { class: 'leeg', text: 'Nog geen regels.' }),
       isBeheerder() ? h('a', { href: '#/beheer/regels', class: 'klein', text: 'Regels aanpassen →' }) : null)];
   }
+  const BLAKER_KLEUR = { open: '', ingelost: ' groen', vervallen: ' grijs' };
+  const BLAKER_VOLGENDE = { open: 'ingelost', ingelost: 'vervallen', vervallen: 'open' };
   async function paginaBlakers() {
     if (!isTeamlid()) return paginaInloggen();
     const [blakers, regels] = await Promise.all([vraag(sb.from('blakers').select('*').order('datum', { ascending: false })), vraag(sb.from('statuten').select('*').eq('gearchiveerd', false).order('volgorde'))]);
@@ -747,8 +757,10 @@
       Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' }))];
     blokken.push(kaart({}, kaartKop('Alle blakers'), blakers.length ? blakers.map((b) => h('div', { class: 'rij' },
       h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}` })),
-      isBeheerder() ? h('select', { 'aria-label': 'Status', onchange: async (e) => { await vraag(sb.from('blakers').update({ status: e.target.value }).eq('id', b.id)); melding('Bijgewerkt'); } },
-        ['open', 'ingelost', 'vervallen'].map((s) => h('option', { value: s, selected: s === b.status, text: s }))) : h('span', { class: 'etiket', text: b.status }))) : h('p', { class: 'leeg', text: 'Nog geen blakers.' })));
+      isBeheerder() ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
+        onclick: async () => { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`); toon(); } })
+        : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }))) : h('p', { class: 'leeg', text: 'Nog geen blakers.' })),
+      isBeheerder() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open.' }) : null);
     if (isBeheerder() && regels.length) {
       const speler = h('select', { id: 'bl-speler' }, st.spelers.filter((s) => s.actief).map((s) => h('option', { value: s.id, text: s.naam })));
       const regel = h('select', { id: 'bl-regel' }, regels.map((r) => h('option', { value: r.id, text: `${r.tekst} (${r.prijs})` })));
@@ -968,13 +980,18 @@
       kaart({}, kaartKop('Accounts'), !ikEigenaar ? h('p', { class: 'klein', text: 'Accounts met het label Eigenaar kunnen alleen door een eigenaar worden aangepast.' }) : null, profielen.map((p) => {
         const beschermd = p.eigenaar && !ikEigenaar;
         const koppel = h('select', { 'aria-label': `Speler voor ${p.email}` }, h('option', { value: '', text: 'Geen speler' }), st.spelers.map((s) => h('option', { value: s.id, text: s.naam, selected: s.id === p.speler_id })));
-        koppel.addEventListener('change', async () => { await vraag(sb.from('profielen').update({ speler_id: koppel.value || null }).eq('id', p.id)); melding('Gekoppeld'); });
+        koppel.addEventListener('change', async () => { await vraag(sb.from('profielen').update({ speler_id: koppel.value || null }).eq('id', p.id)); melding('Gekoppeld'); toon(); });
         const rolKeuze = h('select', { 'aria-label': `Rol van ${p.email}`, disabled: beschermd || null }, ['teamlid', 'beheerder'].map((r) => h('option', { value: r, text: r, selected: r === p.rol })));
-        rolKeuze.addEventListener('change', async () => { try { await vraag(sb.from('profielen').update({ rol: rolKeuze.value }).eq('id', p.id)); melding('Rol gewijzigd'); } catch (e) { melding(e.message); toon(); } });
+        rolKeuze.addEventListener('change', async () => { try { await vraag(sb.from('profielen').update({ rol: rolKeuze.value }).eq('id', p.id)); melding('Rol gewijzigd'); } catch (e) { melding(e.message); } toon(); });
         const actief = p.status === 'actief';
-        return h('div', { class: 'kaart', style: null }, h('b', { text: p.email }),
-          h('span', { class: 'knoppen' }, h('span', { class: 'etiket' + (actief ? '' : ' rood'), text: actief ? 'actief' : 'geen toegang' }), p.eigenaar ? h('span', { class: 'etiket goud', text: 'Eigenaar' }) : null),
-          h('div', { class: 'raster2' }, koppel, rolKeuze),
+        const kop = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: p.email }),
+            h('span', { class: 'sub', text: [p.rol, p.speler_id ? spelerNaam(p.speler_id) : null].filter(Boolean).join(' · ') })),
+          p.eigenaar ? h('span', { class: 'etiket goud', text: 'Eigenaar' }) : null,
+          !actief ? h('span', { class: 'etiket rood', text: 'geen toegang' }) : null,
+          icoonKnop(ICOON.potlood, `Account ${p.email} bewerken`, () => { open.account = open.account === p.id ? null : p.id; toon(); }));
+        if (open.account !== p.id) return kop;
+        return h('div', { class: 'kaart bewerk', style: null }, kop,
+          h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Speler', koppel), h('label', { class: 'veld' }, 'Rol', rolKeuze)),
           h('div', { class: 'knoppen' },
             actief && p.id !== st.profiel.id && !beschermd ? h('button', { class: 'knop gevaar', text: 'Toegang intrekken', onclick: async () => {
               if (confirm(`Toegang van ${p.email} intrekken? Je kunt dit later terugzetten met 'Toegang herstellen'.`) && await beheer({ actie: 'intrekken', id: p.id })) toon(); } }) : null,
@@ -982,7 +999,8 @@
               if (await beheer({ actie: 'uitnodigen', email: p.email, rol: p.rol })) toon(); } }) : null,
             ikEigenaar && actief && p.rol === 'beheerder' && p.id !== st.profiel.id ? h('button', { class: 'knop stil', text: p.eigenaar ? 'Geen eigenaar meer' : 'Maak eigenaar', onclick: async () => {
               if (!confirm(p.eigenaar ? `${p.email} is dan geen eigenaar meer.` : `${p.email} eigenaar maken? Een eigenaar kan niet door gewone beheerders worden aangepast.`)) return;
-              try { await vraag(sb.from('profielen').update({ eigenaar: !p.eigenaar }).eq('id', p.id)); melding('Opgeslagen'); toon(); } catch (e) { melding(e.message); } } }) : null));
+              try { await vraag(sb.from('profielen').update({ eigenaar: !p.eigenaar }).eq('id', p.id)); melding('Opgeslagen'); toon(); } catch (e) { melding(e.message); } } }) : null,
+            h('button', { class: 'knop stil', text: 'Sluiten', onclick: () => { open.account = null; toon(); } })));
       })),
     ];
   }
@@ -995,8 +1013,8 @@
     const tekst = h('input', { type: 'text', id: 'op-tekst', maxlength: 200 });
     return [
       h('p', { class: 'klein', text: 'Vlaggers en de nul worden automatisch geteld uit de ingevoerde wedstrijden.' }),
-      kaart({}, kaartKop('Opvallend'), items.length ? items.map((o) => h('div', { class: 'rij' }, h('span', {}, h('b', { text: o.onderwerp }), h('span', { class: 'sub', text: `${o.soort} · ${o.tekst}` })),
-        h('button', { class: 'knop gevaar', text: 'Weg', onclick: async () => { await vraag(sb.from('opvallend').delete().eq('id', o.id)); toon(); } }))) : h('p', { class: 'leeg', text: 'Nog niets.' })),
+      kaart({}, kaartKop('Opvallend'), items.length ? items.map((o) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: o.onderwerp }), h('span', { class: 'sub', text: `${o.soort} · ${o.tekst}` })),
+        icoonKnop(ICOON.prullen, 'Verwijderen', async () => { if (!confirm(`'${o.onderwerp}' verwijderen?`)) return; await vraag(sb.from('opvallend').delete().eq('id', o.id)); toon(); }))) : h('p', { class: 'leeg', text: 'Nog niets.' })),
       kaart({}, kaartKop('Toevoegen'), h('label', { class: 'veld', for: 'op-soort' }, 'Soort', soort), h('label', { class: 'veld', for: 'op-onderwerp' }, 'Naam of onderwerp', onderwerp),
         h('label', { class: 'veld', for: 'op-tekst' }, 'Wat er opviel', tekst),
         h('button', { class: 'knop rand', text: 'Toevoegen', onclick: async () => {
@@ -1039,13 +1057,21 @@
       })),
       kaart({}, kaartKop('Statuten'), tekstInstelling('blaker_waarde', 'Waarde van een blaker'),
         regels.map((r) => {
+          if (open.regel !== r.id) {
+            return h('div', { class: 'rij' + (r.gearchiveerd ? ' gedimd' : '') }, h('span', { class: 'groei' }, h('b', { text: r.tekst }),
+              r.gearchiveerd ? h('span', { class: 'sub', text: 'gearchiveerd' }) : null), h('span', { class: 'cijfer', text: r.prijs }),
+              icoonKnop(ICOON.potlood, 'Regel bewerken', () => { open.regel = r.id; toon(); }));
+          }
           const t = h('input', { type: 'text', value: r.tekst, maxlength: 300, 'aria-label': 'Regel' });
           const pr = h('input', { type: 'number', value: r.prijs, min: 0, step: '0.5', 'aria-label': 'Prijs', style: null });
-          return h('div', { class: 'kaart', style: null }, r.gearchiveerd ? h('span', { class: 'etiket', text: 'gearchiveerd' }) : null, t,
-            h('div', { class: 'raster2' }, pr, h('input', { type: 'number', value: r.volgorde, 'aria-label': 'Volgorde', onchange: async (e) => { await vraag(sb.from('statuten').update({ volgorde: Number(e.target.value) }).eq('id', r.id)); toon(); } })),
+          const vg = h('input', { type: 'number', value: r.volgorde, 'aria-label': 'Volgorde' });
+          return h('div', { class: 'kaart bewerk', style: null }, r.gearchiveerd ? h('span', { class: 'etiket', text: 'gearchiveerd' }) : null,
+            h('label', { class: 'veld' }, 'Regel', t),
+            h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Prijs', pr), h('label', { class: 'veld' }, 'Volgorde', vg)),
             h('div', { class: 'knoppen' },
-              h('button', { class: 'knop stil', text: 'Opslaan', onclick: async () => { await vraag(sb.from('statuten').update({ tekst: t.value, prijs: Number(pr.value), geldig_vanaf: new Date().toISOString().slice(0, 10) }).eq('id', r.id)); melding('Regel opgeslagen'); toon(); } }),
-              h('button', { class: 'knop gevaar', text: r.gearchiveerd ? 'Terugzetten' : 'Archiveren', onclick: async () => { await vraag(sb.from('statuten').update({ gearchiveerd: !r.gearchiveerd }).eq('id', r.id)); toon(); } })));
+              h('button', { class: 'knop', text: 'Opslaan', onclick: async () => { await vraag(sb.from('statuten').update({ tekst: t.value, prijs: Number(pr.value), volgorde: Number(vg.value), geldig_vanaf: new Date().toISOString().slice(0, 10) }).eq('id', r.id)); open.regel = null; melding('Regel opgeslagen'); toon(); } }),
+              h('button', { class: 'knop stil', text: 'Annuleren', onclick: () => { open.regel = null; toon(); } }),
+              h('button', { class: 'knop gevaar', text: r.gearchiveerd ? 'Terugzetten' : 'Archiveren', onclick: async () => { await vraag(sb.from('statuten').update({ gearchiveerd: !r.gearchiveerd }).eq('id', r.id)); open.regel = null; toon(); } })));
         }),
         h('label', { class: 'veld', for: 'r-tekst' }, 'Nieuwe regel', nieuweTekst), h('label', { class: 'veld', for: 'r-prijs' }, 'Prijs', nieuwePrijs),
         h('button', { class: 'knop rand', text: '+ Regel toevoegen', onclick: async () => {
