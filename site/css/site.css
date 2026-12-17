@@ -163,3 +163,8 @@ span.veld { font-size: 12px; color: var(--stil); font-weight: 500; }
 .metlogo-naam { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .metlogo-naam.rechts { flex-direction: row-reverse; justify-self: end; text-align: right; }
 .tabel .minilogo { width: 18px; height: 18px; }
+.taakregel { display: flex; align-items: center; gap: 12px; }
+.taakicoon { font-size: 34px; line-height: 1; flex-shrink: 0; }
+.rij .embleem { width: 40px; height: 40px; font-size: 14px; flex-shrink: 0; }
+.rij .embleem img { width: 34px; height: 34px; }
+label.knop { cursor: pointer; }
