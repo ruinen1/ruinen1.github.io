@@ -275,7 +275,7 @@
       const ikBen = st.profiel?.speler_id && rollen.some((r) => r.wedstrijd_id === volgendeTaak.id && r.rol === taak && r.speler_id === st.profiel.speler_id);
       uit.push(kaart(ikBen ? { class: 'accent' } : {}, kaartKop(TAAK[taak], `${kortDatum(volgendeTaak.aftrap)} · ${tegenstander(volgendeTaak)}`),
         h('b', { text: wie.join(' & ') || opm || 'Nog niet ingedeeld' }),
-        ikBen ? h('p', { class: 'klein', text: taak === 'hapjes' ? 'Jij bent aan de beurt: samen zorgen voor de hapjes bij deze uitwedstrijd.' : 'Jij bent aan de beurt: samen een kratje bier meenemen naar deze thuiswedstrijd.' }) : null,
+        ikBen ? h('p', { class: 'klein', text: taak === 'hapjes' ? 'Jij bent aan de beurt: samen zorgen voor hapjes voor in de trein naar deze uitwedstrijd.' : 'Jij bent aan de beurt: samen een kratje bier meenemen naar deze thuiswedstrijd.' }) : null,
         h('a', { href: '#/kratje', class: 'klein', text: 'Rooster en telling →' })));
     }
     if (o.rijschema) {
@@ -611,7 +611,7 @@
     const nogNiet = rooster.filter((r) => !r.wedstrijd_id);
     const rangen = Object.entries(telling).sort((a, b) => b[1].vergeten - a[1].vergeten || b[1].ingedeeld - a[1].ingedeeld || spelerNaam(a[0]).localeCompare(spelerNaam(b[0])));
     return [
-      h('p', { class: 'klein', text: `Thuis neemt een duo samen een kratje bier mee, uit zorgt een duo voor de hapjes. Vergeten? Dan krijgen ze allebei een blaker.` }),
+      h('p', { class: 'klein', text: `Thuis neemt een duo samen een kratje bier mee, uit zorgt een duo voor hapjes voor in de trein. Vergeten? Dan krijgen ze allebei een blaker.` }),
       isBeheerder() ? h('button', { class: 'knop', text: 'Lege plekken eerlijk verdelen', onclick: verdeel }) : null,
       kaart({}, kaartKop('Komende wedstrijden', `${komend.length}`), komend.length ? komend.map(regel) : h('p', { class: 'leeg', text: 'Geen wedstrijden meer gepland.' })),
       nogNiet.length ? kaart({}, kaartKop('Nog niet in het programma', 'wordt vanzelf gekoppeld'), nogNiet.map((r) => h('div', { class: 'rij' },
