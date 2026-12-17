@@ -207,7 +207,7 @@
   function zetLogos(clubs) {
     for (const c of clubs || []) if (c.logo_pad) LOGOS[c.naam] = `${C.supabaseUrl}/storage/v1/object/public/logos/${encodeURIComponent(c.logo_pad)}`;
   }
-  const logoVan = (naam) => (naam === ONS ? 'icons/logo-96.png' : LOGOS[naam] || null);
+  const logoVan = (naam) => LOGOS[naam] || (naam === ONS ? 'icons/logo-96.png' : null);
   function embleem(naam, wij) {
     const url = logoVan(naam);
     const vak = h('div', { class: 'embleem' + (url ? ' metlogo' : wij ? ' wij' : ''), 'aria-hidden': 'true' });
@@ -888,13 +888,69 @@
       !metOpstelling.has(w.id) && w.status === 'gespeeld' ? h('span', { class: 'etiket rood', text: 'invoeren' }) : h('span', { text: '→' }));
     return [
       teDoen.length ? h('p', { class: 'waarschuwing', text: `${teDoen.length} gespeelde wedstrijd(en) nog niet ingevoerd.` }) : null,
-      kaart({}, [['#/beheer/toegang', `Teamleden en toegang${aanvragen.length ? ` (${aanvragen.length} aanvraag)` : ''}`], ['#/beheer/spelers', 'Spelerslijst'], ['#/beheer/opvallend', 'Opvallend'], ...(st.onderdelen.koeljoppe ? [['#/kratje', 'Kratje bier & hapjes']] : []), ['#/beheer/regels', 'Regels en onderdelen']]
+      kaart({}, [['#/beheer/toegang', `Teamleden en toegang${aanvragen.length ? ` (${aanvragen.length} aanvraag)` : ''}`], ['#/beheer/spelers', 'Spelerslijst'], ['#/beheer/opvallend', 'Opvallend'], ['#/beheer/logos', "Clublogo's"], ...(st.onderdelen.koeljoppe ? [['#/kratje', 'Kratje bier & hapjes']] : []), ['#/beheer/regels', 'Regels en onderdelen']]
         .map(([href, t]) => h('a', { class: 'rij', href }, h('b', { text: t }), h('span', { text: '→' })))),
       kaart({}, kaartKop('Gespeeld'), wedstrijden.filter((w) => w.status === 'gespeeld').map(regel)),
       kaart({}, kaartKop('Komend'), wedstrijden.filter((w) => w.status !== 'gespeeld' && new Date(w.aftrap).getTime() > nu - 6 * 3600e3).reverse().map(regel)),
       blokNieuweWedstrijd(),
     ];
   }
+  // ---------- Beheer: clublogo's ----------
+  // Een gekozen afbeelding wordt in de browser bijgesneden (lege randen weg), vierkant gemaakt en
+  // als PNG van 128 px opgeslagen. Zo komt er nooit een groot of onveilig bestand in de opslag.
+  async function maakLogo(bestand) {
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(bestand.type)) throw new Error('Kies een PNG-, JPG- of WebP-afbeelding');
+    if (bestand.size > 10e6) throw new Error('Deze afbeelding is te groot (max. 10 MB)');
+    const bron = await createImageBitmap(bestand);
+    const schaal = Math.min(1, 512 / Math.max(bron.width, bron.height));
+    const w = Math.max(1, Math.round(bron.width * schaal)), hg = Math.max(1, Math.round(bron.height * schaal));
+    const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = hg;
+    const tc = tmp.getContext('2d'); tc.drawImage(bron, 0, 0, w, hg);
+    const px = tc.getImageData(0, 0, w, hg).data;
+    let x0 = w, y0 = hg, x1 = -1, y1 = -1;
+    for (let y = 0; y < hg; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) throw new Error('De afbeelding is helemaal doorzichtig');
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, Z = 128, f = Z / Math.max(bw, bh);
+    const uit = document.createElement('canvas'); uit.width = Z; uit.height = Z;
+    const uc = uit.getContext('2d'); uc.imageSmoothingQuality = 'high';
+    uc.drawImage(tmp, x0, y0, bw, bh, (Z - bw * f) / 2, (Z - bh * f) / 2, bw * f, bh * f);
+    return new Promise((ok, nee) => uit.toBlob((b) => (b ? ok(b) : nee(new Error('Omzetten mislukt'))), 'image/png'));
+  }
+  const logoSlug = (naam) => naam.toLowerCase().replace(/ [0-9]+$/, '').normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'club';
+  async function paginaLogos() {
+    if (!isBeheerder()) return paginaInloggen();
+    const d = await laadOpenbaar();
+    const namen = [...new Set([ONS, ...d.stand.map((s) => s.team), ...d.wedstrijden.map((w) => tegenstander(w)), ...(d.clubs || []).map((c) => c.naam)])]
+      .filter(Boolean).sort((a, b) => (a === ONS ? -1 : b === ONS ? 1 : a.localeCompare(b)));
+    const metEigen = new Set((d.clubs || []).filter((c) => c.logo_pad).map((c) => c.naam));
+    const kies = (naam) => {
+      const invoer = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', class: 'sr', 'aria-label': `Logo kiezen voor ${naam}` });
+      invoer.addEventListener('change', async () => {
+        const bestand = invoer.files?.[0]; if (!bestand) return;
+        try {
+          melding('Logo wordt opgeslagen…');
+          const blob = await maakLogo(bestand);
+          const pad = `${logoSlug(naam)}-${Date.now().toString(36)}.png`;
+          const { error } = await sb.storage.from('logos').upload(pad, blob, { contentType: 'image/png', cacheControl: '604800', upsert: false });
+          if (error) throw new Error(error.message);
+          await vraag(sb.from('tegenstanders').upsert({ naam, logo_pad: pad }, { onConflict: 'naam' }));
+          melding(`Logo van ${naam} opgeslagen`); toon();
+        } catch (e) { melding(e.message); }
+      });
+      return h('label', { class: 'knop stil klein-knop' }, invoer, metEigen.has(naam) ? 'Wijzigen' : 'Kiezen');
+    };
+    const weg = (naam) => (metEigen.has(naam) ? icoonKnop(ICOON.prullen, `Logo van ${naam} weghalen`, async () => {
+      if (!confirm(`Logo van ${naam} weghalen?`)) return;
+      try { await vraag(sb.from('tegenstanders').update({ logo_pad: null }).eq('naam', naam)); delete LOGOS[naam]; melding('Logo weggehaald'); toon(); } catch (e) { melding(e.message); }
+    }) : null);
+    return [
+      h('p', { class: 'klein', text: 'Kies per club een afbeelding (PNG, JPG of WebP). De site snijdt lege randen weg en maakt er een klein vierkant logo van. Zonder logo tonen we de beginletters.' }),
+      kaart({}, kaartKop("Clublogo's", `${metEigen.size} van ${namen.length}`), namen.map((naam) => h('div', { class: 'rij' },
+        embleem(naam, naam === ONS), h('span', { class: 'groei' }, h('b', { text: naam }), h('span', { class: 'sub', text: metEigen.has(naam) ? 'eigen logo' : naam === ONS ? 'standaard clublogo' : 'nog geen logo' })),
+        kies(naam), weg(naam)))),
+    ];
+  }
+
   function blokNieuweWedstrijd() {
     const datum = h('input', { type: 'date', id: 'nw-datum', required: true });
     const tijdVeld = h('input', { type: 'time', id: 'nw-tijd', value: '14:00' });
@@ -1217,7 +1273,7 @@
     [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^statuten$/, paginaStatuten, 'Statuten'], [/^kratje$/, paginaKratje, 'Kratje bier & hapjes'], [/^blakers$/, paginaBlakers, 'Blakers'], [/^verjaardagen$/, paginaVerjaardagen, 'Verjaardagen'],
     [/^w\/([0-9a-f-]{36})$/, paginaWedstrijd, 'Wedstrijd'], [/^beheer$/, paginaBeheer, 'Beheer'], [/^beheer\/w\/([0-9a-f-]{36})$/, paginaWedstrijdBeheer, 'Wedstrijd invoeren'],
     [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'], [/^beheer\/toegang$/, paginaToegang, 'Toegang'],
-    [/^beheer\/opvallend$/, paginaOpvallend, 'Opvallend'], [/^beheer\/regels$/, paginaRegels, 'Regels en onderdelen'],
+    [/^beheer\/opvallend$/, paginaOpvallend, 'Opvallend'], [/^beheer[/]logos$/, paginaLogos, "Clublogo's"], [/^beheer\/regels$/, paginaRegels, 'Regels en onderdelen'],
   ];
   let bezig = 0;
   async function toon() {
