@@ -171,17 +171,19 @@
   // Openbare gegevens (ook offline beschikbaar: alleen clubgegevens, geen spelers)
   async function laadOpenbaar() {
     try {
-      const [wedstrijden, stand, status] = await Promise.all([
+      const [wedstrijden, stand, status, clubs] = await Promise.all([
         vraag(sb.from('wedstrijden').select('*').order('aftrap')),
         vraag(sb.from('stand').select('*').order('positie')),
         vraag(sb.from('sitestatus').select('*').maybeSingle()),
+        vraag(sb.from('tegenstanders').select('naam,logo_pad')).catch(() => []),
       ]);
-      const d = { wedstrijden, stand, status };
+      const d = { wedstrijden, stand, status, clubs };
+      zetLogos(clubs);
       try { localStorage.setItem('r1-openbaar', JSON.stringify(d)); } catch { /* opslag vol of uit */ }
       return d;
     } catch (e) {
       const bewaard = (() => { try { return JSON.parse(localStorage.getItem('r1-openbaar')); } catch { return null; } })();
-      if (bewaard) { melding('Geen verbinding: dit zijn de laatst geladen gegevens.'); return bewaard; }
+      if (bewaard) { zetLogos(bewaard.clubs); melding('Geen verbinding: dit zijn de laatst geladen gegevens.'); return bewaard; }
       throw e;
     }
   }
@@ -199,13 +201,27 @@
   }
   const verzameltijd = (w) => w.verzameltijd ? new Date(w.verzameltijd)
     : new Date(new Date(w.aftrap).getTime() - Number(w.ruinen_thuis ? (st.instellingen.verzamelen_thuis_min ?? 60) : (st.instellingen.verzamelen_uit_min ?? 75)) * 60000);
-  const logoUrl = (naam, tegenstanders) => {
-    const t = tegenstanders?.find((x) => x.naam === naam);
-    return t?.logo_pad ? `${C.supabaseUrl}/storage/v1/object/public/logos/${encodeURIComponent(t.logo_pad)}` : null;
-  };
-  function embleem(naam, wij) {
-    return h('div', { class: 'embleem' + (wij ? ' wij' : ''), 'aria-hidden': 'true' }, wij ? 'VVR' : afk(naam));
+  // Clublogo's: eigen logo uit de site, tegenstanders uit de Supabase-opslag 'logos'
+  const LOGOS = {};
+  function zetLogos(clubs) {
+    for (const c of clubs || []) if (c.logo_pad) LOGOS[c.naam] = `${C.supabaseUrl}/storage/v1/object/public/logos/${encodeURIComponent(c.logo_pad)}`;
   }
+  const logoVan = (naam) => (naam === ONS ? 'icons/logo-96.png' : LOGOS[naam] || null);
+  function embleem(naam, wij) {
+    const url = logoVan(naam);
+    const vak = h('div', { class: 'embleem' + (url ? ' metlogo' : wij ? ' wij' : ''), 'aria-hidden': 'true' });
+    const tekstVorm = () => { vak.className = 'embleem' + (wij ? ' wij' : ''); vak.replaceChildren(wij ? 'VVR' : afk(naam)); };
+    if (url) vak.append(h('img', { src: url, alt: '', loading: 'lazy', onerror: tekstVorm })); else tekstVorm();
+    return vak;
+  }
+  // Klein logo voor in lijsten en tabellen (niets als er geen logo is)
+  function miniLogo(naam) {
+    const url = logoVan(naam);
+    if (!url) return null;
+    const img = h('img', { class: 'minilogo', src: url, alt: '', loading: 'lazy', onerror: () => img.remove() });
+    return img;
+  }
+  const metLogo = (naam, attrs = {}) => h('span', { ...attrs, class: 'metlogo-naam' + (attrs.class ? ' ' + attrs.class : '') }, miniLogo(naam) || h('span', { class: 'minilogo leeg-logo', 'aria-hidden': 'true' }), h('span', { text: naam }));
 
   // ---------- Kop en tabbalk ----------
   function tekenKop(boven, titel) {
@@ -267,7 +283,7 @@
 
     if (laatste) {
       blokken.push(kaart({}, kaartKop('Laatste uitslag'),
-        h('a', { class: 'uitslagregel', href: `#/w/${laatste.id}` }, h('span', { text: laatste.thuisteam }), h('span', { class: 'score', text: `${laatste.goals_thuis} – ${laatste.goals_uit}` }), h('span', { text: laatste.uitteam })),
+        h('a', { class: 'uitslagregel', href: `#/w/${laatste.id}` }, metLogo(laatste.thuisteam), h('span', { class: 'score', text: `${laatste.goals_thuis} – ${laatste.goals_uit}` }), metLogo(laatste.uitteam, { class: 'rechts' })),
         h('p', { class: 'klein', text: `${dagDatum(laatste.aftrap)} · ${laatste.ruinen_thuis ? 'thuis' : 'uit'}${isTeamlid() ? ' · tik voor details' : ''}` })));
     }
 
@@ -305,7 +321,7 @@
     return h('table', { class: 'tabel' },
       h('thead', {}, h('tr', {}, h('th', { text: '#' }), h('th', { text: 'Team' }), h('th', { text: 'G' }), h('th', { text: 'DS' }), h('th', { text: 'PT' }))),
       h('tbody', {}, rijen.map((s) => h('tr', { class: s.team === ONS ? 'wij' : null },
-        h('td', { text: s.positie }), h('td', { text: s.team }), h('td', { text: s.gs }), h('td', { text: s.dv - s.dt }), h('td', { text: s.pt })))));
+        h('td', { text: s.positie }), h('td', {}, metLogo(s.team)), h('td', { text: s.gs }), h('td', { text: s.dv - s.dt }), h('td', { text: s.pt })))));
   }
 
   async function blokAfmelden(w) {
@@ -387,6 +403,7 @@
     const regel = (w) => {
       const af = w.status === 'afgelast';
       const inhoud = [
+        miniLogo(tegenstander(w)) || h('span', { class: 'minilogo leeg-logo', 'aria-hidden': 'true' }),
         h('span', { class: 'groei' + (af ? ' afgelast' : '') }, h('b', { text: `${w.thuisteam} – ${w.uitteam}` }),
           h('span', { class: 'sub', text: `${dagDatum(w.aftrap)}${w.tijd_bekend && w.status !== 'gespeeld' ? ' · ' + tijd(w.aftrap) : ''}${w.soort !== 'competitie' ? ' · ' + w.soort : ''}` })),
         isGespeeld(w) ? h('span', { class: 'cijfer uitslag ' + uitkomst(w), text: `${w.goals_thuis}–${w.goals_uit}` })
@@ -409,8 +426,8 @@
     if (!w) return [kaart({}, h('p', { class: 'leeg', text: 'Wedstrijd niet gevonden.' }))];
     const blokken = [kaart({},
       h('div', { class: 'rij kaal' }, h('span', { class: 'klein groei', text: `${dagDatum(w.aftrap)} · ${w.soort} · ${w.ruinen_thuis ? 'thuis' : 'uit'}` }), potlood(`#/beheer/w/${w.id}`, 'Wedstrijd bewerken')),
-      h('div', { class: 'uitslagregel' }, h('span', { text: w.thuisteam }),
-        h('span', { class: 'score', text: isGespeeld(w) ? `${w.goals_thuis} – ${w.goals_uit}` : (w.tijd_bekend ? tijd(w.aftrap) : '–') }), h('span', { text: w.uitteam })))];
+      h('div', { class: 'uitslagregel' }, metLogo(w.thuisteam),
+        h('span', { class: 'score', text: isGespeeld(w) ? `${w.goals_thuis} – ${w.goals_uit}` : (w.tijd_bekend ? tijd(w.aftrap) : '–') }), metLogo(w.uitteam, { class: 'rechts' })))];
     if (!isTeamlid()) {
       blokken.push(kaart({ class: 'donker' }, h('p', { text: 'Opstelling, doelpuntenmakers en kaarten zie je na inloggen.' }), h('a', { class: 'knop wit', href: '#/inloggen', text: 'Inloggen' })));
       return blokken;
