@@ -26,7 +26,7 @@ img { max-width: 100%; }
 .kop-tekst { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .kop-boven { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--navy-licht); }
 .kop-titel { margin: 0; font: 700 30px/1 var(--cijfers); }
-.kop-rechts a, .kop-rechts button { color: #fff; border: 1px solid #5B6A93; background: transparent; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; text-decoration: none; min-height: 36px; display: inline-flex; align-items: center; cursor: pointer; }
+#kop-rechts a, #kop-rechts button { color: #fff; border: 1px solid #5B6A93; background: transparent; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; text-decoration: none; min-height: 36px; display: inline-flex; align-items: center; cursor: pointer; }
 .streep { height: 8px; background: repeating-linear-gradient(90deg, var(--blauw) 0 14px, #fff 14px 28px); }
 .storing { background: #FFF4E5; color: #6B3E00; padding: 10px 16px; font-size: 13px; border-bottom: 1px solid #F3D9B1; }
 
