@@ -1,5 +1,5 @@
 // Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens).
-const VERSIE = 'r1-shell-v1';
+const VERSIE = 'r1-shell-v2';
 const BESTANDEN = ['./', 'index.html', 'css/site.css', 'js/app.js', 'js/config.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
