@@ -139,3 +139,4 @@ h2.tussenkop { font: 700 22px/1 var(--cijfers); color: var(--navy); margin: 8px 
 .groot-etiket { font-size: 13px; padding: 5px 10px; border-radius: 14px; }
 .chip[disabled] { opacity: .45; cursor: default; }
 .tabel tr.wij td:first-child { box-shadow: inset 3px 0 0 var(--blauw); }
+.etiket.groen { background: #E7F5EE; color: var(--groen); }
