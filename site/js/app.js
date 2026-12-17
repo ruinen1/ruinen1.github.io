@@ -75,6 +75,7 @@
       laatste.map((w) => h('span', { class: 'bol ' + uitkomst(w), title: `${tegenstander(w)} ${w.goals_thuis}-${w.goals_uit}`, text: uitkomst(w) })));
   }
   const TAAK = { koeljoppe: 'Kratje bier', hapjes: 'Hapjes' };
+  const TAAK_ICOON = { koeljoppe: '🍺', hapjes: '🥨' };
   const taakVan = (w) => (w.ruinen_thuis ? 'koeljoppe' : 'hapjes');
   // ---------- Verjaardagen (alleen dag en maand) ----------
   const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -356,7 +357,7 @@
       const opm = (await vraag(sb.from('taakrooster').select('opmerking').eq('wedstrijd_id', volgendeTaak.id)))[0]?.opmerking;
       const ikBen = st.profiel?.speler_id && rollen.some((r) => r.wedstrijd_id === volgendeTaak.id && r.rol === taak && r.speler_id === st.profiel.speler_id);
       uit.push(kaart(ikBen ? { class: 'accent' } : {}, kaartKop(TAAK[taak], `${kortDatum(volgendeTaak.aftrap)} · ${tegenstander(volgendeTaak)}`, potlood(`#/beheer/w/${volgendeTaak.id}`, 'Personen wijzigen')),
-        h('b', { text: wie.join(' & ') || opm || 'Nog niet ingedeeld' }),
+        h('div', { class: 'taakregel' }, h('span', { class: 'taakicoon', 'aria-hidden': 'true', text: TAAK_ICOON[taak] }), h('b', { text: wie.join(' & ') || opm || 'Nog niet ingedeeld' })),
         ikBen ? h('p', { class: 'klein', text: taak === 'hapjes' ? 'Jij bent aan de beurt: samen zorgen voor hapjes voor in de trein naar deze uitwedstrijd.' : 'Jij bent aan de beurt: samen een kratje bier meenemen naar deze thuiswedstrijd.' }) : null,
         h('a', { href: '#/kratje', class: 'klein', text: 'Rooster en telling →' })));
     }
@@ -680,7 +681,7 @@
       const s = status(w.id);
       return h('div', { class: 'kaart', style: null },
         h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: namen.join(' & ') || opmerking(w) || 'Nog niet ingedeeld' }),
-          h('span', { class: 'sub', text: `${TAAK[taakVan(w)]} · ${dagDatum(w.aftrap)} · ${w.ruinen_thuis ? 'thuis tegen ' + w.uitteam : 'uit bij ' + w.thuisteam}` })),
+          h('span', { class: 'sub', text: `${TAAK_ICOON[taakVan(w)]} ${TAAK[taakVan(w)]} · ${dagDatum(w.aftrap)} · ${w.ruinen_thuis ? 'thuis tegen ' + w.uitteam : 'uit bij ' + w.thuisteam}` })),
           voorbij(w) || s !== 'open' ? h('span', { class: 'etiket' + etiket[s][0], text: etiket[s][1] }) : null, isBeheerder() ? h('a', { class: 'icoonknop', href: `#/beheer/w/${w.id}`, 'aria-label': 'Personen wijzigen', title: 'Personen wijzigen' }, svg(ICOON.potlood)) : null),
         isBeheerder() && voorbij(w) ? h('div', { class: 'knoppen' },
           voorbij(w) ? [
@@ -698,7 +699,7 @@
       kaart({}, kaartKop('Komende wedstrijden', `${komend.length}`), komend.length ? komend.map(regel) : h('p', { class: 'leeg', text: 'Geen wedstrijden meer gepland.' })),
       nogNiet.length ? kaart({}, kaartKop('Nog niet in het programma', 'wordt vanzelf gekoppeld'), nogNiet.map((r) => h('div', { class: 'rij' },
         h('span', { class: 'groei' }, h('b', { text: r.speler_ids.map(spelerNaam).join(' & ') || r.opmerking || '–' }),
-          h('span', { class: 'sub', text: `${TAAK[r.taak]} · ${r.ruinen_thuis ? 'thuis tegen' : 'uit bij'} ${r.zoekterm}` }))))) : null,
+          h('span', { class: 'sub', text: `${TAAK_ICOON[r.taak]} ${TAAK[r.taak]} · ${r.ruinen_thuis ? 'thuis tegen' : 'uit bij'} ${r.zoekterm}` }))))) : null,
       geweest.length ? kaart({}, kaartKop('Geweest'), geweest.map(regel)) : null,
       kaart({}, kaartKop('Telling', 'ingedeeld · gedaan · vergeten'),
         rangen.length ? h('table', { class: 'tabel' }, h('thead', {}, h('tr', {}, ['Speler', 'Ingedeeld', 'Gedaan', 'Vergeten'].map((t) => h('th', { text: t })))),
@@ -712,7 +713,7 @@
     if (!isTeamlid()) return paginaInloggen();
     const o = st.onderdelen;
     const links = [['#/stand', 'Stand', 'Competitie en beker']];
-    if (o.koeljoppe) links.push(['#/kratje', 'Kratje bier & hapjes', 'Rooster en telling']);
+    if (o.koeljoppe) links.push(['#/kratje', '🍺 Kratje bier & 🥨 hapjes', 'Rooster en telling']);
     if (o.statuten) links.push(['#/statuten', 'Statuten', 'De regels en hun prijs']);
     if (o.blakers) links.push(['#/blakers', 'Blakers', 'Openstaand en archief']);
     if (o.verjaardagen) links.push(['#/verjaardagen', 'Verjaardagen', 'Wie is er binnenkort jarig']);
