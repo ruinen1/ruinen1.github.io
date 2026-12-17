@@ -42,7 +42,7 @@
     meer: 'M5 12h.01M12 12h.01M19 12h.01',
     beheer: 'M12 8a4 4 0 1 0 0 .01M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
     slot: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3',
-    plek: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z',
+    plek: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z', potlood: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   };
   const fmt = (ts, opties) => new Intl.DateTimeFormat('nl-NL', { timeZone: TZ, ...opties }).format(new Date(ts));
   const dagDatum = (ts) => fmt(ts, { weekday: 'short', day: 'numeric', month: 'long' });
@@ -599,12 +599,12 @@
       return h('div', { class: 'kaart', style: null },
         h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: namen.join(' & ') || opmerking(w) || 'Nog niet ingedeeld' }),
           h('span', { class: 'sub', text: `${TAAK[taakVan(w)]} · ${dagDatum(w.aftrap)} · ${w.ruinen_thuis ? 'thuis tegen ' + w.uitteam : 'uit bij ' + w.thuisteam}` })),
-          voorbij(w) || s !== 'open' ? h('span', { class: 'etiket' + etiket[s][0], text: etiket[s][1] }) : null),
-        isBeheerder() ? h('div', { class: 'knoppen' },
+          voorbij(w) || s !== 'open' ? h('span', { class: 'etiket' + etiket[s][0], text: etiket[s][1] }) : null, isBeheerder() ? h('a', { class: 'icoonknop', href: `#/beheer/w/${w.id}`, 'aria-label': 'Personen wijzigen', title: 'Personen wijzigen' }, svg(ICOON.potlood)) : null),
+        isBeheerder() && voorbij(w) ? h('div', { class: 'knoppen' },
           voorbij(w) ? [
             h('button', { class: 'chip', 'aria-pressed': String(s === 'gedaan'), text: 'Gedaan', onclick: () => zet(w, s === 'gedaan' ? 'open' : 'gedaan') }),
             h('button', { class: 'chip', 'aria-pressed': String(s === 'niet_nagekomen'), text: 'Niet nagekomen', onclick: () => zet(w, s === 'niet_nagekomen' ? 'open' : 'niet_nagekomen') })] : null,
-          h('a', { class: 'knop stil klein-knop', href: `#/beheer/w/${w.id}`, text: 'Personen wijzigen' })) : null);
+          null) : null);
     };
     const komend = ws.filter((w) => !voorbij(w));
     const geweest = ws.filter((w) => voorbij(w) && (wie(w).length || opmerking(w) || status(w.id) !== 'open')).reverse();
