@@ -1,6 +1,6 @@
 // Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens)
 // en laat pushmeldingen zien.
-const VERSIE = 'r1-shell-v7';
+const VERSIE = 'r1-shell-v8';
 const BESTANDEN = ['./', 'index.html', 'blakers/', 'blakers/manifest.webmanifest', 'blakers/icons/blakers-192.png', 'css/site.css', 'js/app.js', 'js/config.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
@@ -30,7 +30,7 @@ self.addEventListener('push', (e) => {
   e.waitUntil(self.registration.showNotification(m.titel || 'Ruinen 1', {
     body: m.tekst || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: m.tag || undefined, data: { url },
     // Snelle knoppen (bijv. ✅ Ik ben erbij / ❌ Kan niet); alleen bekende acties
-    actions: Array.isArray(m.acties) ? m.acties.filter((x) => ['ja', 'nee'].includes(x?.action)).slice(0, 2).map((x) => ({ action: x.action, title: String(x.title).slice(0, 30) })) : [],
+    actions: Array.isArray(m.acties) ? m.acties.filter((x) => ['ja', 'nee', 'goed', 'af'].includes(x?.action)).slice(0, 2).map((x) => ({ action: x.action, title: String(x.title).slice(0, 30) })) : [],
   }));
 });
 // Tikken op de melding: open (of focus) de site op de juiste pagina
@@ -39,6 +39,8 @@ self.addEventListener('notificationclick', (e) => {
   let url = e.notification.data?.url || self.registration.scope;
   // Gekozen knop: de app verwerkt het antwoord (de gebruiker moet ingelogd zijn)
   if (['ja', 'nee'].includes(e.action) && /#\/w\/[0-9a-f-]{36}$/.test(url)) url += '?antwoord=' + e.action;
+  // Toegangsaanvraag direct toestaan of afwijzen (de app voert het uit, alleen als je beheerder bent)
+  if (['goed', 'af'].includes(e.action) && /#\/beheer\/toegang\?aanvraag=[\w-]+$/.test(url)) url += '&actie=' + e.action;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lijst) => {
     for (const c of lijst) if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(url); return c.focus(); }
     return self.clients.openWindow(url);

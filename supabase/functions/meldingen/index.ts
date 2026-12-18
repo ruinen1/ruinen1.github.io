@@ -218,7 +218,8 @@ async function aanvraag(id: string) {
   const { data: a } = await db.from('toegangsaanvragen').select('naam,status,aangevraagd_op').eq('id', id).maybeSingle();
   if (!a || a.status !== 'open' || !await eersteKeer(`aanvraag:${id}:${a.aangevraagd_op}`)) return 0;
   const { data: b } = await db.from('profielen').select('id').eq('rol', 'beheerder').eq('status', 'actief');
-  return stuur((b ?? []).map((x) => x.id), 'blakers', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Keur goed of wijs af bij Beheer.`, url: SITE + '#/beheer/toegang', tag: `aanvraag-${id}` });
+  return stuur((b ?? []).map((x) => x.id), 'blakers', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Toestaan of afwijzen kan direct vanuit deze melding.`, url: SITE + `#/beheer/toegang?aanvraag=${encodeURIComponent(id)}`, tag: `aanvraag-${id}`,
+    acties: [{ action: 'goed', title: '✅ Toestaan' }, { action: 'af', title: '❌ Afwijzen' }] });
 }
 // Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
 async function blakerRonde(vandaag: string, uur: number) {

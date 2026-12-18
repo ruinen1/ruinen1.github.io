@@ -920,6 +920,17 @@
         h('button', { class: 'knop', type: 'submit', text: 'Opslaan' }))));
   }
 
+  // Toegangsaanvraag afhandelen vanuit de knop in de pushmelding
+  async function verwerkAanvraag(id, goed) {
+    if (!isBeheerder()) { melding('Alleen een beheerder kan aanvragen afhandelen. Log in als beheerder.'); return; }
+    const { data, error } = await sb.functions.invoke('beheer', { body: { actie: goed ? 'goedkeuren' : 'afwijzen', id } });
+    if (error) {
+      let t = error.message; try { t = (await error.context.json()).fout || t; } catch { /* */ }
+      melding(/niet gevonden/i.test(t) ? 'Deze aanvraag is al afgehandeld (misschien door een andere beheerder).' : nlFout(t));
+      return;
+    }
+    melding(goed ? `Toegestaan: ${data?.ok || 'er is een uitnodiging verstuurd'}` : 'Aanvraag afgewezen');
+  }
   // ---------- Router ----------
   const ROUTES = [
     [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^(indieningen|beoordelen)$/, paginaBeoordelen, 'Indieningen'],
@@ -932,7 +943,12 @@
   async function toon() {
     const nr = ++bezig;
     let route = location.hash.replace(/^#\/?/, '');
-    if (route.includes('?')) { route = route.split('?')[0]; history.replaceState(null, '', '#/' + route); }
+    if (route.includes('?')) {
+      const [pad, q] = route.split('?');
+      route = pad; history.replaceState(null, '', '#/' + route);
+      const p = new URLSearchParams(q);
+      if (pad === 'beheer/toegang' && p.get('aanvraag') && ['goed', 'af'].includes(p.get('actie'))) await verwerkAanvraag(p.get('aanvraag'), p.get('actie') === 'goed');
+    }
     const lijst = ROUTES;
     const gevonden = lijst.find(([re]) => re.test(route)) || lijst[0];
     const [re, pagina, titel] = gevonden;
