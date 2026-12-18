@@ -168,3 +168,86 @@ span.veld { font-size: 12px; color: var(--stil); font-weight: 500; }
 .rij .embleem { width: 40px; height: 40px; font-size: 14px; flex-shrink: 0; }
 .rij .embleem img { width: 34px; height: 34px; }
 label.knop { cursor: pointer; }
+/* Ronde december: wedstrijddag, aanmelden, trainingen, stemmen, grafiek */
+.kaart.vandaag { box-shadow: inset 0 0 0 3px var(--geel); }
+.kaart.vandaag .label { color: #8A6A00; }
+.winterstop { background: var(--blauw-licht); color: var(--navy); border-radius: 8px; padding: 8px 10px; font-size: 13px; font-weight: 500; }
+.aftellen { font-size: 12px; font-weight: 600; color: var(--blauw); margin-top: 2px; }
+.groot-verzamel { font: 700 22px/1.1 var(--cijfers); color: var(--navy); text-align: center; }
+.taakicoon.klein-icoon { font-size: 22px; }
+.eerder { display: flex; align-items: center; gap: 8px; font-size: 13px; color: inherit; text-decoration: none; border-top: 1px solid var(--lijn); padding-top: 10px; }
+.eerder span:nth-child(2) { flex: 1; min-width: 0; }
+.eerder .cijfer.uitslag { font-size: 16px; }
+.uitslag-kaart { border-left: 5px solid var(--rand); }
+.uitslag-kaart.W { border-left-color: var(--groen); }
+.uitslag-kaart.V { border-left-color: var(--rood); }
+.etiket.uitkomst.W { background: #E7F5EE; color: var(--groen); }
+.etiket.uitkomst.G { background: var(--grond); color: var(--stil); }
+.etiket.uitkomst.V { background: #FDECEA; color: var(--rood); }
+.sub-rechts { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.metlogo-naam.groei { flex: 1; }
+.aanmelden { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--lijn); padding-top: 10px; }
+.chip.ja[aria-pressed=true] { background: var(--groen); border-color: var(--groen); color: #fff; }
+.chip.nee[aria-pressed=true] { background: var(--rood); border-color: var(--rood); color: #fff; }
+.let-op { color: #8A5A00; }
+.reden { display: flex; gap: 8px; align-items: center; }
+.reden input { height: 38px; font-size: 14px; }
+details.wie summary { cursor: pointer; font-size: 13px; color: var(--stil); padding: 4px 0; }
+details.wie[open] summary { margin-bottom: 6px; }
+.namenlijst { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; align-items: flex-start; }
+.training { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--lijn); }
+.training:last-child { border-bottom: 0; }
+.training.afgelast b { text-decoration: line-through; color: var(--stil); }
+.training.weg b { color: var(--stil); }
+.kaart.motm { background: linear-gradient(135deg, #FFF8E1, var(--kaart) 60%); }
+.knop.deel { gap: 6px; }
+.knop.deel svg { width: 16px; height: 16px; }
+.grafiek { width: 100%; height: auto; display: block; }
+.grafiek .raster { stroke: var(--lijn); stroke-width: 1; }
+.grafiek .as { font-size: 10px; fill: var(--stil); font-family: Inter, system-ui, sans-serif; }
+.grafiek .hulplijn { stroke: var(--rand); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.grafiek .lijn { fill: none; stroke: var(--blauw); stroke-width: 2.5; stroke-linejoin: round; }
+.grafiek .punt { stroke: var(--kaart); stroke-width: 1.5; }
+.grafiek .punt.W { fill: var(--groen); } .grafiek .punt.G { fill: #8A93A6; } .grafiek .punt.V { fill: var(--rood); }
+.seizoen-keuze { height: 40px; font-size: 14px; }
+.uitleg { text-align: center; }
+.klein-tekst { font-size: 13px; }
+.rechts-tekst { text-align: right; white-space: pre-line; flex-shrink: 0; }
+.tabel td.punten { font-weight: 700; }
+textarea#plak { height: 180px; font-size: 13px; }
+.skelet { gap: 12px; }
+.skelet .balk { display: block; height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--lijn) 0%, var(--grond) 50%, var(--lijn) 100%); background-size: 200% 100%; animation: glans 1.2s ease-in-out infinite; }
+.skelet .balk.kort { width: 40%; height: 10px; }
+.skelet .balk.b1 { height: 120px; } .skelet .balk.b2 { height: 64px; } .skelet .balk.b3 { height: 170px; }
+@keyframes glans { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skelet .balk { animation: none; } }
+
+/* Donkere modus: volgt de instelling van de telefoon */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --navy: #1B2338; --navy-licht: #AEB9D6; --blauw: #7FA2FF; --blauw-licht: #22305A;
+    --grond: #0E1320; --kaart: #182033; --tekst: #E6EAF3; --stil: #9BA5BB; --lijn: #283149; --rand: #3A4560;
+    --rood: #FF7A6E; --groen: #4CC38A; color-scheme: dark;
+  }
+  input[type=text], input[type=email], input[type=number], input[type=time], input[type=date], select, textarea,
+  .chip, .knop.stil, .knop.rand, .knop.gevaar, .knop.wit, .tabbalk { background: #121929; color: var(--tekst); }
+  .tabbalk { border-top-color: var(--lijn); }
+  .knop { color: #0E1320; }
+  .knop.stil, .knop.gevaar, .knop.rand { color: var(--tekst); }
+  .knop.wit { background: var(--blauw); color: #0E1320; }
+  .kaart.donker { background: #22305A; }
+  h2.titel, h2.tussenkop, .groot-verzamel, .winterstop { color: var(--tekst); }
+  .etiket { color: #C9D6FF; }
+  .etiket.rood, .etiket.uitkomst.V, .cijfer.uitslag.V { background: #3A1C1F; color: var(--rood); }
+  .etiket.groen, .etiket.uitkomst.W, .cijfer.uitslag.W, .goed { background: #15362A; color: var(--groen); }
+  .etiket.goud { background: #3A3015; color: #F2CF63; }
+  .waarschuwing, .storing { background: #3A2A12; color: #F5CF8E; border-color: #4A3516; }
+  .embleem { background: #2A3350; color: var(--tekst); }
+  .embleem.metlogo, .minilogo { background: #fff; }
+  .minilogo { border-radius: 50%; padding: 1px; }
+  .minilogo.leeg-logo { background: none; }
+  .kaart.motm { background: linear-gradient(135deg, #2E2A18, var(--kaart) 60%); }
+  .kaart.vandaag .label, .let-op { color: #F2CF63; }
+  .score { background: #2A3A6A; }
+  .melding { background: #E6EAF3; color: #0E1320; }
+}
