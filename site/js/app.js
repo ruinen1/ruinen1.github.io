@@ -42,6 +42,7 @@
     meer: 'M5 12h.01M12 12h.01M19 12h.01',
     beheer: 'M12 8a4 4 0 1 0 0 .01M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
     slot: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3',
+    deel: 'M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', bel: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
     plek: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z', potlood: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', prullen: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   };
   const fmt = (ts, opties) => new Intl.DateTimeFormat('nl-NL', { timeZone: TZ, ...opties }).format(new Date(ts));
@@ -64,6 +65,11 @@
   const voor = (w) => Number(w.ruinen_thuis ? w.goals_thuis : w.goals_uit);
   const tegen = (w) => Number(w.ruinen_thuis ? w.goals_uit : w.goals_thuis);
   const uitkomst = (w) => (voor(w) > tegen(w) ? 'W' : voor(w) < tegen(w) ? 'V' : 'G');
+  const UITKOMST = { W: 'Winst', G: 'Gelijk', V: 'Verlies' };
+  // Datum als 'jjjj-mm-dd' in Nederlandse tijd, en het aantal kalenderdagen tussen twee momenten
+  const lokaal = (ts) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts));
+  const dagenTot = (ts) => Math.round((Date.parse(lokaal(ts)) - Date.parse(lokaal(Date.now()))) / 864e5);
+  const overDagen = (n) => (n === 0 ? 'vandaag' : n === 1 ? 'morgen' : n === 2 ? 'overmorgen' : `over ${n} dagen`);
   const tegenstander = (w) => (w.ruinen_thuis ? w.uitteam : w.thuisteam);
   const isGespeeld = (w) => w.status === 'gespeeld' && w.goals_thuis != null && w.goals_uit != null;
   const SOORTEN = [['Alles', null], ['Competitie', 'competitie'], ['Beker', 'beker'], ['Oefen', 'oefen']];
@@ -170,33 +176,51 @@
   const spelerNaam = (id) => st.spelers.find((s) => s.id === id)?.naam ?? 'Onbekend';
 
   // Openbare gegevens (ook offline beschikbaar: alleen clubgegevens, geen spelers)
+  // Seizoen: standaard het actieve; oudere seizoenen blijven te bekijken (archief)
+  let gekozenSeizoen = null;
+  function perSeizoen(d) {
+    const actief = (d.seizoenen || []).find((s) => s.actief)?.id;
+    const kies = gekozenSeizoen || actief;
+    if (!kies) return d;
+    return { ...d, seizoen: kies, actiefSeizoen: actief, wedstrijden: d.wedstrijden.filter((w) => !w.seizoen || w.seizoen === kies), stand: d.stand.filter((s) => !s.seizoen || s.seizoen === kies) };
+  }
   async function laadOpenbaar() {
     try {
-      const [wedstrijden, stand, status, clubs] = await Promise.all([
+      const [wedstrijden, stand, status, clubs, seizoenen] = await Promise.all([
         vraag(sb.from('wedstrijden').select('*').order('aftrap')),
         vraag(sb.from('stand').select('*').order('positie')),
         vraag(sb.from('sitestatus').select('*').maybeSingle()),
         vraag(sb.from('tegenstanders').select('naam,logo_pad')).catch(() => []),
+        vraag(sb.from('seizoenen').select('*').order('start')).catch(() => []),
       ]);
-      const d = { wedstrijden, stand, status, clubs };
+      const d = { wedstrijden, stand, status, clubs, seizoenen };
       zetLogos(clubs);
       try { localStorage.setItem('r1-openbaar', JSON.stringify(d)); } catch { /* opslag vol of uit */ }
-      return d;
+      return perSeizoen(d);
     } catch (e) {
       const bewaard = (() => { try { return JSON.parse(localStorage.getItem('r1-openbaar')); } catch { return null; } })();
-      if (bewaard) { zetLogos(bewaard.clubs); melding('Geen verbinding: dit zijn de laatst geladen gegevens.'); return bewaard; }
+      if (bewaard) { zetLogos(bewaard.clubs); melding('Geen verbinding: dit zijn de laatst geladen gegevens.'); return perSeizoen(bewaard); }
       throw e;
     }
   }
+  // Keuze voor een ouder seizoen (alleen als er meer dan één is)
+  function seizoenKeuze(d) {
+    if (!d.seizoenen || d.seizoenen.length < 2) return null;
+    const sel = h('select', { 'aria-label': 'Seizoen', class: 'seizoen-keuze' }, [...d.seizoenen].reverse().map((s) => h('option', { value: s.id, text: `Seizoen ${s.id.replace('-', '/')}${s.actief ? '' : ' (archief)'}`, selected: s.id === d.seizoen })));
+    sel.addEventListener('change', () => { gekozenSeizoen = sel.value === d.actiefSeizoen ? null : sel.value; toon(); });
+    return sel;
+  }
   function toonStoring(status) {
     const el = $('#storing');
-    const oud = status?.laatst_gelukt && (Date.now() - new Date(status.laatst_gelukt).getTime()) > 36 * 3600e3;
-    if (status?.storing || oud) {
+    const leeftijd = status?.laatst_gelukt ? Date.now() - new Date(status.laatst_gelukt).getTime() : Infinity;
+    // Beheerders zien een storing meteen; anderen pas als de gegevens echt oud zijn (een week)
+    const tonen = isBeheerder() ? (status?.storing || leeftijd > 36 * 3600e3) : leeftijd > 7 * 864e5;
+    if (status && tonen) {
       const wanneer = status.laatst_gelukt ? `${kortDatum(status.laatst_gelukt)} ${tijd(status.laatst_gelukt)}` : 'onbekend';
       // Teamleden: kort. Beheerders: met de technische reden.
       el.textContent = isBeheerder()
         ? `${status.storing || 'De gegevens zijn een tijd niet bijgewerkt.'} Laatst bijgewerkt: ${wanneer}.`
-        : `Clubsite tijdelijk niet bereikbaar · gegevens van ${wanneer}`;
+        : `Uitslagen en stand zijn een tijd niet bijgewerkt (laatst: ${wanneer})`;
       el.hidden = false;
     } else el.hidden = true;
   }
@@ -228,8 +252,7 @@
   function tekenKop(boven, titel) {
     $('#kop-boven').textContent = boven || 'VV Ruinen';
     $('#kop-titel').textContent = titel || ONS;
-    const r = $('#kop-rechts'); r.replaceChildren();
-    if (!st.sessie) r.append(h('a', { href: '#/inloggen', text: 'Inloggen' }));
+    $('#kop-rechts').replaceChildren();   // inloggen staat al in de tabbalk
   }
   function tekenTabbalk(route) {
     const items = [['#/', 'Team', ICOON.team], ['#/programma', 'Programma', ICOON.programma]];
@@ -263,29 +286,51 @@
       if (invullen) blokken.push(h('a', { class: 'knop', href: `#/beheer/w/${invullen.id}`, text: `Uitslag invullen: ${tegenstander(invullen)}` }));
     }
 
+    // Jarig vandaag: bovenaan
+    const jarig = isTeamlid() && st.onderdelen.verjaardagen && metVerjaardag().some((s) => s.over === 0);
+    if (jarig) blokken.push(blokVerjaardagen());
+
     if (volgende) {
       const wijThuis = volgende.ruinen_thuis;
       const plek = [volgende.sportpark, volgende.adres, volgende.plaats].filter(Boolean).join(', ');
-      blokken.push(kaart({},
-        kaartKop('Volgende wedstrijd', `${volgende.soort === 'beker' ? 'Beker' : volgende.soort === 'oefen' ? 'Oefen' : 'Competitie'} · ${wijThuis ? 'thuis' : 'uit'}`),
+      const n = dagenTot(volgende.aftrap);
+      const vandaag = n === 0 && volgende.status !== 'afgelast';
+      // Winterstop: een gat van meer dan drie weken in de wintermaanden
+      const maand = Number(lokaal(Date.now()).slice(5, 7));
+      const winterstop = n > 21 && [11, 12, 1, 2].includes(maand);
+      // Vorige ontmoeting met deze tegenstander
+      const eerder = gespeeld.filter((w) => tegenstander(w) === tegenstander(volgende) && isGespeeld(w)).pop();
+      const taakDuo = isTeamlid() && st.onderdelen.koeljoppe && vandaag
+        ? (await vraag(sb.from('wedstrijdrollen').select('speler_id').eq('wedstrijd_id', volgende.id).eq('rol', taakVan(volgende)))).map((r) => spelerNaam(r.speler_id)) : [];
+      blokken.push(kaart(vandaag ? { class: 'vandaag' } : {},
+        kaartKop(vandaag ? 'Vandaag!' : 'Volgende wedstrijd', `${volgende.soort === 'beker' ? 'Beker' : volgende.soort === 'oefen' ? 'Oefen' : 'Competitie'} · ${wijThuis ? 'thuis' : 'uit'}`),
         volgende.status === 'afgelast' ? h('span', { class: 'etiket rood', text: 'Afgelast' }) : null,
+        winterstop ? h('p', { class: 'winterstop', text: `❄️ Winterstop · we spelen weer ${dagDatum(volgende.aftrap)}` }) : null,
         h('div', { class: 'duel' },
           h('div', { class: 'ploeg' }, embleem(volgende.thuisteam, wijThuis), volgende.thuisteam),
-          h('div', { class: 'tijd' }, h('b', { text: volgende.tijd_bekend ? tijd(volgende.aftrap) : '--:--' }), h('span', { class: 'klein', text: dagDatum(volgende.aftrap) })),
+          h('div', { class: 'tijd' }, h('b', { text: volgende.tijd_bekend ? tijd(volgende.aftrap) : '--:--' }), h('span', { class: 'klein', text: dagDatum(volgende.aftrap) }),
+            n >= 0 && !vandaag ? h('span', { class: 'aftellen', text: overDagen(n) }) : null),
           h('div', { class: 'ploeg' }, embleem(volgende.uitteam, !wijThuis), volgende.uitteam)),
+        isTeamlid() && volgende.tijd_bekend ? h('p', { class: vandaag ? 'verzamel groot-verzamel' : 'klein', text: `Verzamelen ${tijd(verzameltijd(volgende))}${wijThuis ? '' : ' (vertrek)'}` }) : null,
+        taakDuo.length ? h('p', { class: 'taakregel' }, h('span', { class: 'taakicoon klein-icoon', 'aria-hidden': 'true', text: TAAK_ICOON[taakVan(volgende)] }), h('span', { text: `${TAAK[taakVan(volgende)]}: ${taakDuo.join(' & ')}` })) : null,
         plek ? h('div', { class: 'plek' }, svg(ICOON.plek), h('span', { class: 'groei', text: plek }),
           h('a', { class: 'knop stil klein-knop', href: routeLink(plek), target: '_blank', rel: 'noopener', text: 'Route' })) : null,
-        isTeamlid() && volgende.tijd_bekend ? h('p', { class: 'klein', text: `Verzamelen ${tijd(verzameltijd(volgende))}${wijThuis ? '' : ' (vertrek)'}` }) : null,
-        isTeamlid() && st.onderdelen.afmelden ? await blokAfmelden(volgende) : null,
+        eerder ? h('a', { class: 'eerder', href: `#/w/${eerder.id}` }, h('span', { class: 'klein', text: eerder.soort === 'competitie' && eerder.thuisteam !== volgende.thuisteam ? 'Heenduel' : 'Vorige keer' }),
+          h('span', { text: `${eerder.thuisteam} – ${eerder.uitteam}` }), h('span', { class: 'cijfer uitslag ' + uitkomst(eerder), text: `${eerder.goals_thuis}–${eerder.goals_uit}` })) : null,
+        isTeamlid() && st.onderdelen.afmelden && volgende.status !== 'afgelast' ? await blokAfmelden(volgende) : null,
       ));
     } else {
       blokken.push(kaart({}, kaartKop('Volgende wedstrijd'), h('p', { class: 'leeg', text: 'Nog geen wedstrijd gepland.' })));
     }
 
-    if (laatste) {
-      blokken.push(kaart({}, kaartKop('Laatste uitslag'),
+    if (isTeamlid()) blokken.push(await blokVolgendeTraining());
+
+    if (laatste && isGespeeld(laatste)) {
+      const u = uitkomst(laatste);
+      blokken.push(kaart({ class: 'uitslag-kaart ' + u }, kaartKop('Laatste uitslag', null, h('span', { class: 'etiket uitkomst ' + u, text: UITKOMST[u] })),
         h('a', { class: 'uitslagregel', href: `#/w/${laatste.id}` }, metLogo(laatste.thuisteam), h('span', { class: 'score', text: `${laatste.goals_thuis} – ${laatste.goals_uit}` }), metLogo(laatste.uitteam, { class: 'rechts' })),
-        h('p', { class: 'klein', text: `${dagDatum(laatste.aftrap)} · ${laatste.ruinen_thuis ? 'thuis' : 'uit'}${isTeamlid() ? ' · tik voor details' : ''}` })));
+        h('div', { class: 'rij kaal' }, h('span', { class: 'klein groei', text: `${dagDatum(laatste.aftrap)} · ${laatste.ruinen_thuis ? 'thuis' : 'uit'}` }), deelKnop(laatste))));
+      if (isTeamlid()) blokken.push(await blokStemmen(laatste));
     }
 
     const competitie = d.stand.filter((s) => !/^Beker/.test(s.poule));
@@ -293,21 +338,23 @@
       const poule = competitie[0].poule;
       const rijen = competitie.filter((s) => s.poule === poule);
       const i = rijen.findIndex((s) => s.team === ONS);
-      const uitsnede = rijen.slice(Math.max(0, i - 2), Math.max(0, i - 2) + 5);
-      blokken.push(kaart({}, kaartKop(`Stand ${poule}`, 'automatisch bijgewerkt'), standTabel(isTeamlid() ? uitsnede : rijen.filter((s) => s.team === ONS)),
+      const start = Math.min(Math.max(0, i - 2), Math.max(0, rijen.length - 5));
+      blokken.push(kaart({}, kaartKop(`Stand ${poule}`), standTabel(i < 0 ? rijen.slice(0, 5) : rijen.slice(start, start + 5)),
         vormBolletjes(d.wedstrijden),
         h('a', { href: '#/stand', text: 'Hele stand →', class: 'klein' })));
     }
 
     if (komend.length > 1) {
       blokken.push(kaart({}, kaartKop('Programma'), komend.slice(1, 4).map((w) =>
-        h('div', { class: 'rij' }, h('span', { text: `${kortDatum(w.aftrap)}${w.tijd_bekend ? ' · ' + tijd(w.aftrap) : ''}` }),
-          h('b', { text: `${w.ruinen_thuis ? w.uitteam : w.thuisteam} (${w.ruinen_thuis ? 'thuis' : 'uit'})` })))));
+        h('div', { class: 'rij' }, metLogo(tegenstander(w), { class: 'groei' }),
+          h('span', { class: 'sub-rechts' }, h('span', { class: 'klein', text: `${kortDatum(w.aftrap)}${w.tijd_bekend ? ' · ' + tijd(w.aftrap) : ''}` }),
+            h('span', { class: 'etiket ' + (w.ruinen_thuis ? '' : 'grijs'), text: w.ruinen_thuis ? 'thuis' : 'uit' })))),
+        h('a', { href: '#/programma', text: 'Hele programma →', class: 'klein' })));
     }
 
     if (isTeamlid()) {
       blokken.push(...await blokkenExtra(volgende, d.wedstrijden));
-      blokken.push(blokVerjaardagen());
+      if (!jarig) blokken.push(blokVerjaardagen());
       blokken.push(await blokOpvallend());
     } else {
       blokken.push(kaart({ class: 'donker' }, h('h3', { class: 'label', text: 'Voor teamleden' }),
@@ -320,28 +367,234 @@
 
   function standTabel(rijen) {
     return h('table', { class: 'tabel' },
-      h('thead', {}, h('tr', {}, h('th', { text: '#' }), h('th', { text: 'Team' }), h('th', { text: 'G' }), h('th', { text: 'DS' }), h('th', { text: 'PT' }))),
+      h('thead', {}, h('tr', {}, h('th', { text: '#', title: 'Plaats' }), h('th', { text: 'Team' }), h('th', { text: 'Gesp', title: 'Gespeeld' }), h('th', { text: 'Saldo', title: 'Doelsaldo' }), h('th', { text: 'Ptn', title: 'Punten' }))),
       h('tbody', {}, rijen.map((s) => h('tr', { class: s.team === ONS ? 'wij' : null },
-        h('td', { text: s.positie }), h('td', {}, metLogo(s.team)), h('td', { text: s.gs }), h('td', { text: s.dv - s.dt }), h('td', { text: s.pt })))));
+        h('td', { text: s.positie }), h('td', {}, metLogo(s.team)), h('td', { text: s.gs }), h('td', { text: (s.dv - s.dt > 0 ? '+' : '') + (s.dv - s.dt) }), h('td', { class: 'punten', text: s.pt })))));
   }
 
+  // Aan- en afmelden. Wedstrijd: erbij / kan niet / nog geen antwoord. Training: standaard erbij, alleen afmelden.
+  // De reden (optioneel) zien alleen de speler zelf en beheerders.
+  const vasteSpelers = () => st.spelers.filter((s) => s.actief && !s.gast);
+  function namenLijst(titel, namen, klasse) {
+    return namen.length ? h('div', { class: 'namenlijst' }, h('span', { class: 'etiket ' + (klasse || ''), text: `${titel} · ${namen.length}` }), h('span', { class: 'klein', text: namen.join(', ') })) : null;
+  }
+  function redenVeld(opslaan, huidig) {
+    const veld = h('input', { type: 'text', maxlength: 200, placeholder: 'Reden (optioneel)', title: 'Alleen jij en de beheerders zien de reden', value: huidig || '', 'aria-label': 'Reden' });
+    return h('div', { class: 'reden' }, veld, h('button', { class: 'knop stil klein-knop', text: 'Bewaar', onclick: async () => { try { await opslaan(veld.value.trim()); melding('Reden bewaard'); } catch (e) { melding(e.message); } } }));
+  }
   async function blokAfmelden(w) {
     const mijn = st.profiel?.speler_id;
-    const antwoorden = await vraag(sb.from('afmeldingen').select('speler_id,antwoord').eq('wedstrijd_id', w.id));
-    const telling = { ja: 0, nee: 0, misschien: 0 };
-    antwoorden.forEach((a) => { telling[a.antwoord]++; });
+    const [antwoorden, redenen] = await Promise.all([
+      vraag(sb.from('afmeldingen').select('speler_id,antwoord').eq('wedstrijd_id', w.id)),
+      vraag(sb.from('afmeldredenen').select('speler_id,reden').eq('wedstrijd_id', w.id)).catch(() => []),
+    ]);
     const eigen = antwoorden.find((a) => a.speler_id === mijn)?.antwoord;
-    const knoppen = ['ja', 'misschien', 'nee'].map((a) => h('button', {
-      class: 'chip', 'aria-pressed': eigen === a ? 'true' : 'false', text: { ja: 'Ik ben erbij', nee: 'Kan niet', misschien: 'Misschien' }[a],
-      onclick: async () => {
-        try {
-          await vraag(sb.from('afmeldingen').upsert({ wedstrijd_id: w.id, speler_id: mijn, antwoord: a, bijgewerkt_op: new Date().toISOString() }));
-          melding('Opgeslagen'); toon();
-        } catch (e) { melding(e.message); }
-      },
-    }));
-    return h('div', {}, mijn ? h('div', { class: 'knoppen' }, knoppen) : h('p', { class: 'klein', text: 'Vraag een beheerder je account aan je spelersnaam te koppelen om je af te melden.' }),
-      h('p', { class: 'klein', text: `${telling.ja} erbij · ${telling.misschien} misschien · ${telling.nee} kan niet` }));
+    const zet = async (a) => {
+      try {
+        if (eigen === a) await vraag(sb.from('afmeldingen').delete().eq('wedstrijd_id', w.id).eq('speler_id', mijn));
+        else await vraag(sb.from('afmeldingen').upsert({ wedstrijd_id: w.id, speler_id: mijn, antwoord: a, bijgewerkt_op: new Date().toISOString() }));
+        melding(eigen === a ? 'Antwoord gewist' : a === 'ja' ? 'Top, je staat erbij!' : 'Afgemeld'); toon();
+      } catch (e) { melding(e.message); }
+    };
+    const bij = (a) => vasteSpelers().filter((s) => antwoorden.find((x) => x.speler_id === s.id)?.antwoord === a).map((s) => s.naam);
+    const nog = vasteSpelers().filter((s) => !antwoorden.some((x) => x.speler_id === s.id && x.antwoord !== 'misschien')).map((s) => s.naam);
+    const reden = (sid) => redenen.find((r) => r.speler_id === sid)?.reden;
+    return h('div', { class: 'aanmelden' },
+      mijn ? h('div', { class: 'knoppen' },
+        h('button', { class: 'chip ja', 'aria-pressed': String(eigen === 'ja'), text: '✅ Ik ben erbij', onclick: () => zet('ja') }),
+        h('button', { class: 'chip nee', 'aria-pressed': String(eigen === 'nee'), text: '❌ Kan niet', onclick: () => zet('nee') }))
+        : h('p', { class: 'klein', text: 'Vraag een beheerder je account aan je spelersnaam te koppelen om je aan of af te melden.' }),
+      mijn && !eigen ? h('p', { class: 'klein let-op', text: '❓ Je hebt nog niet laten weten of je erbij bent.' }) : null,
+      mijn && eigen === 'nee' ? redenVeld(async (t) => {
+        if (t) await vraag(sb.from('afmeldredenen').upsert({ wedstrijd_id: w.id, speler_id: mijn, reden: t }));
+        else await vraag(sb.from('afmeldredenen').delete().eq('wedstrijd_id', w.id).eq('speler_id', mijn));
+      }, reden(mijn)) : null,
+      h('details', { class: 'wie' }, h('summary', { text: `${bij('ja').length} erbij · ${bij('nee').length} kan niet · ${nog.length} nog geen antwoord` }),
+        namenLijst('Erbij', bij('ja'), 'groen'), namenLijst('Kan niet', bij('nee').map((n) => { const s = vasteSpelers().find((x) => x.naam === n); return reden(s?.id) && isBeheerder() ? `${n} (${reden(s.id)})` : n; }), 'rood'),
+        namenLijst('Nog geen antwoord', nog, 'grijs')));
+  }
+
+  // ---------- Trainingen ----------
+  async function laadTrainingen(vanaf, aantal) {
+    const [trainingen, afw] = await Promise.all([
+      vraag(sb.from('trainingen').select('*').gte('eind', new Date(vanaf).toISOString()).order('begin').limit(aantal)),
+      vraag(sb.from('trainingsafmeldingen').select('training_id,speler_id')),
+    ]);
+    return trainingen.map((t) => ({ ...t, afwezig: afw.filter((a) => a.training_id === t.id).map((a) => a.speler_id) }));
+  }
+  function trainingRegel(t, opties = {}) {
+    const mijn = st.profiel?.speler_id;
+    const ikWeg = t.afwezig.includes(mijn);
+    const af = t.status === 'afgelast';
+    const wisselen = async () => {
+      try {
+        if (ikWeg) await vraag(sb.from('trainingsafmeldingen').delete().eq('training_id', t.id).eq('speler_id', mijn));
+        else await vraag(sb.from('trainingsafmeldingen').insert({ training_id: t.id, speler_id: mijn }));
+        melding(ikWeg ? 'Je bent er weer bij' : 'Afgemeld voor de training'); toon();
+      } catch (e) { melding(e.message); }
+    };
+    const aanwezig = vasteSpelers().filter((s) => !t.afwezig.includes(s.id));
+    const n = dagenTot(t.begin);
+    return h('div', { class: 'training' + (af ? ' afgelast' : '') + (ikWeg ? ' weg' : '') },
+      h('div', { class: 'rij kaal' },
+        h('span', { class: 'groei' }, h('b', { text: `${dagDatum(t.begin)} · ${tijd(t.begin)}–${tijd(t.eind)}` }),
+          h('span', { class: 'sub', text: [n >= 0 && n <= 2 ? overDagen(n) : null, t.locatie, t.opmerking].filter(Boolean).join(' · ') || 'Training' })),
+        af ? h('span', { class: 'etiket rood', text: 'Afgelast' }) : mijn ? h('button', { class: 'chip ' + (ikWeg ? 'nee' : 'ja'), 'aria-pressed': 'true', text: ikWeg ? '❌ Afgemeld' : '✅ Ik kom', title: 'Tik om te wisselen', onclick: wisselen }) : null,
+        opties.beheer ? icoonKnop(ICOON.potlood, 'Training aanpassen', `#/beheer/training/${t.id}`) : null),
+      !af && ikWeg && mijn ? redenVeld(async (tekst) => {
+        if (tekst) await vraag(sb.from('trainingsredenen').upsert({ training_id: t.id, speler_id: mijn, reden: tekst }));
+        else await vraag(sb.from('trainingsredenen').delete().eq('training_id', t.id).eq('speler_id', mijn));
+      }, opties.redenen?.find((r) => r.training_id === t.id && r.speler_id === mijn)?.reden) : null,
+      !af ? h('details', { class: 'wie' }, h('summary', { text: `${aanwezig.length} komen · ${t.afwezig.length} afgemeld` }),
+        namenLijst('Afgemeld', t.afwezig.map((sid) => { const r = opties.redenen?.find((x) => x.training_id === t.id && x.speler_id === sid)?.reden; return spelerNaam(sid) + (r && isBeheerder() ? ` (${r})` : ''); }), 'rood'),
+        namenLijst('Komen', aanwezig.map((s) => s.naam), 'groen')) : null);
+  }
+  async function blokVolgendeTraining() {
+    const [t] = await laadTrainingen(Date.now(), 1).catch(() => []);
+    if (!t) return isBeheerder() ? kaart({}, kaartKop('Trainingen'), h('p', { class: 'leeg', text: 'Nog geen trainingen ingepland.' }), h('a', { href: '#/beheer/trainingen', class: 'klein', text: 'Trainingsschema instellen →' })) : null;
+    const redenen = await vraag(sb.from('trainingsredenen').select('*').eq('training_id', t.id)).catch(() => []);
+    return kaart({}, kaartKop('Volgende training', null, h('a', { href: '#/trainingen', class: 'klein', text: 'Alle →' })), trainingRegel(t, { redenen }));
+  }
+  async function paginaTrainingen() {
+    if (!isTeamlid()) return paginaInloggen();
+    const lijst = await laadTrainingen(Date.now() - 3 * 3600e3, 12);
+    const redenen = await vraag(sb.from('trainingsredenen').select('*')).catch(() => []);
+    return [
+      h('p', { class: 'klein', text: 'Je staat standaard op "ik kom". Kun je niet? Tik op de knop om je af te melden; in je agenda komt de training dan met ❌ te staan.' }),
+      kaart({}, kaartKop('Komende trainingen', isBeheerder() ? null : `${lijst.length}`, isBeheerder() ? icoonKnop(ICOON.potlood, 'Trainingsschema', '#/beheer/trainingen') : null),
+        lijst.length ? lijst.map((t) => trainingRegel(t, { redenen, beheer: isBeheerder() })) : h('p', { class: 'leeg', text: 'Nog geen trainingen ingepland.' })),
+    ];
+  }
+  const WEEKDAGEN = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
+  async function paginaTrainingBeheer() {
+    if (!isBeheerder()) return paginaInloggen();
+    const [schema, lijst] = await Promise.all([vraag(sb.from('trainingsschema').select('*').order('weekdag').order('begintijd')), laadTrainingen(Date.now() - 3 * 3600e3, 40)]);
+    const dag = h('select', { id: 'ts-dag' }, WEEKDAGEN.map((n, i) => h('option', { value: i + 1, text: n, selected: i === 1 })));
+    const van = h('input', { type: 'time', id: 'ts-van', value: '19:30' });
+    const tot = h('input', { type: 'time', id: 'ts-tot', value: '21:00' });
+    const plek = h('input', { type: 'text', id: 'ts-plek', maxlength: 120, placeholder: 'bijv. Sportpark De Wolfsakker' });
+    const eind = h('input', { type: 'date', id: 'ts-eind', value: `${new Date().getFullYear() + (new Date().getMonth() >= 6 ? 1 : 0)}-06-01` });
+    const losDatum = h('input', { type: 'date', id: 'tl-datum' });
+    const losVan = h('input', { type: 'time', id: 'tl-van', value: '19:30' });
+    const losTot = h('input', { type: 'time', id: 'tl-tot', value: '21:00' });
+    return [
+      kaart({}, kaartKop('Vast schema'),
+        schema.length ? schema.map((s) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: `${WEEKDAGEN[s.weekdag - 1]} ${s.begintijd.slice(0, 5)}–${s.eindtijd.slice(0, 5)}` }), s.locatie ? h('span', { class: 'sub', text: s.locatie }) : null),
+          icoonKnop(ICOON.prullen, 'Uit het schema halen', async () => { if (!confirm('Uit het vaste schema halen? Al aangemaakte trainingen blijven staan.')) return; await vraag(sb.from('trainingsschema').delete().eq('id', s.id)); toon(); })))
+          : h('p', { class: 'leeg', text: 'Nog geen vaste trainingsdagen.' }),
+        h('div', { class: 'raster2' }, h('label', { class: 'veld', for: 'ts-dag' }, 'Dag', dag), h('label', { class: 'veld', for: 'ts-plek' }, 'Locatie', plek),
+          h('label', { class: 'veld', for: 'ts-van' }, 'Van', van), h('label', { class: 'veld', for: 'ts-tot' }, 'Tot', tot)),
+        h('button', { class: 'knop rand', text: '+ Trainingsdag toevoegen', onclick: async () => {
+          try { await vraag(sb.from('trainingsschema').insert({ weekdag: Number(dag.value), begintijd: van.value, eindtijd: tot.value, locatie: plek.value.trim() || null })); toon(); } catch (e) { melding(e.message); }
+        } })),
+      kaart({}, kaartKop('Trainingen inplannen'), h('p', { class: 'klein', text: 'Maakt volgens het schema alle trainingen aan van vandaag tot de einddatum. Wat er al staat, blijft staan. Daarna kun je per training afgelasten of de tijd aanpassen.' }),
+        h('label', { class: 'veld', for: 'ts-eind' }, 'Tot en met', eind),
+        h('button', { class: 'knop', text: 'Trainingen aanmaken', onclick: async () => {
+          try { const n = await vraag(sb.rpc('maak_trainingen', { p_tot: eind.value })); melding(n ? `${n} training(en) aangemaakt` : 'Er stonden al trainingen; niets nieuws'); toon(); } catch (e) { melding(e.message); }
+        } })),
+      kaart({}, kaartKop('Losse training toevoegen'), h('div', { class: 'raster2' }, h('label', { class: 'veld', for: 'tl-datum' }, 'Datum', losDatum), h('span'),
+        h('label', { class: 'veld', for: 'tl-van' }, 'Van', losVan), h('label', { class: 'veld', for: 'tl-tot' }, 'Tot', losTot)),
+        h('button', { class: 'knop rand', text: 'Toevoegen', onclick: async () => {
+          if (!losDatum.value) { melding('Kies een datum'); return; }
+          try {
+            const { data: s } = await sb.from('seizoenen').select('id').eq('actief', true).single();
+            await vraag(sb.from('trainingen').insert({ seizoen: s.id, begin: new Date(`${losDatum.value}T${losVan.value}:00`).toISOString(), eind: new Date(`${losDatum.value}T${losTot.value}:00`).toISOString() }));
+            melding('Training toegevoegd'); toon();
+          } catch (e) { melding(e.message); }
+        } })),
+      kaart({}, kaartKop('Komende trainingen', `${lijst.length}`), lijst.length ? lijst.map((t) => h('a', { class: 'rij', href: `#/beheer/training/${t.id}` },
+        h('span', { class: 'groei' + (t.status === 'afgelast' ? ' afgelast' : '') }, h('b', { text: `${dagDatum(t.begin)} · ${tijd(t.begin)}` }), h('span', { class: 'sub', text: `${t.afwezig.length} afgemeld${t.opmerking ? ' · ' + t.opmerking : ''}` })),
+        t.status === 'afgelast' ? h('span', { class: 'etiket rood', text: 'Afgelast' }) : h('span', { text: '→' }))) : h('p', { class: 'leeg', text: 'Nog niets ingepland.' })),
+    ];
+  }
+  async function paginaTrainingBewerk(id) {
+    if (!isBeheerder()) return paginaInloggen();
+    const t = await vraag(sb.from('trainingen').select('*').eq('id', id).single());
+    const datum = h('input', { type: 'date', id: 'tb-datum', value: lokaal(t.begin) });
+    const van = h('input', { type: 'time', id: 'tb-van', value: tijd(t.begin) });
+    const tot = h('input', { type: 'time', id: 'tb-tot', value: tijd(t.eind) });
+    const plek = h('input', { type: 'text', id: 'tb-plek', maxlength: 120, value: t.locatie || '' });
+    const opm = h('input', { type: 'text', id: 'tb-opm', maxlength: 200, value: t.opmerking || '', placeholder: 'bijv. Kunstgras, of: Neem je hardloopschoenen mee' });
+    const opslaan = async (extra = {}) => {
+      try {
+        await vraag(sb.from('trainingen').update({ begin: new Date(`${datum.value}T${van.value}:00`).toISOString(), eind: new Date(`${datum.value}T${tot.value}:00`).toISOString(),
+          locatie: plek.value.trim() || null, opmerking: opm.value.trim() || null, ...extra }).eq('id', id));
+        melding('Opgeslagen; teamleden met meldingen aan krijgen bij afgelasten of een andere tijd een seintje'); location.hash = '#/beheer/trainingen';
+      } catch (e) { melding(e.message); }
+    };
+    return [kaart({}, kaartKop('Training aanpassen', t.status === 'afgelast' ? 'afgelast' : null),
+      h('div', { class: 'raster2' }, h('label', { class: 'veld', for: 'tb-datum' }, 'Datum', datum), h('label', { class: 'veld', for: 'tb-plek' }, 'Locatie', plek),
+        h('label', { class: 'veld', for: 'tb-van' }, 'Van', van), h('label', { class: 'veld', for: 'tb-tot' }, 'Tot', tot)),
+      h('label', { class: 'veld', for: 'tb-opm' }, 'Opmerking voor iedereen', opm),
+      h('div', { class: 'knoppen' },
+        h('button', { class: 'knop', text: 'Opslaan', onclick: () => opslaan() }),
+        t.status === 'afgelast' ? h('button', { class: 'knop rand', text: 'Gaat toch door', onclick: () => opslaan({ status: 'gepland' }) })
+          : h('button', { class: 'knop gevaar', text: 'Training afgelasten', onclick: () => { if (confirm('Deze training afgelasten? Iedereen ziet het meteen, en wie meldingen aan heeft krijgt een seintje.')) opslaan({ status: 'afgelast' }); } }),
+        h('button', { class: 'knop stil', text: 'Verwijderen', onclick: async () => { if (!confirm('Training helemaal verwijderen (bijvoorbeeld per ongeluk aangemaakt)? Afgelasten is meestal beter.')) return; await vraag(sb.from('trainingen').delete().eq('id', id)); location.hash = '#/beheer/trainingen'; } })))];
+  }
+
+  // ---------- Man van de wedstrijd ----------
+  async function blokStemmen(w) {
+    const open = Date.now() < new Date(w.aftrap).getTime() + 7 * 864e5;
+    const [uitslag, eigen, opst] = await Promise.all([
+      vraag(sb.rpc('motm_uitslag')).catch(() => []),
+      vraag(sb.from('motm_stemmen').select('speler_id').eq('wedstrijd_id', w.id)).catch(() => []),
+      vraag(sb.from('opstellingen').select('speler_id').eq('wedstrijd_id', w.id)),
+    ]);
+    const hier = uitslag.filter((u) => u.wedstrijd_id === w.id).sort((a, b) => b.stemmen - a.stemmen);
+    const mijn = st.profiel?.speler_id;
+    if (!open && !hier.length) return null;
+    const winnaar = hier.length ? hier.filter((u) => u.stemmen === hier[0].stemmen).map((u) => spelerNaam(u.speler_id)).join(' & ') : null;
+    const kandidaten = (opst.length ? opst.map((o) => st.spelers.find((s) => s.id === o.speler_id)).filter(Boolean) : vasteSpelers()).filter((s) => s.id !== mijn);
+    const gekozen = eigen[0]?.speler_id;
+    return kaart({ class: 'motm' }, kaartKop('🏆 Man van de wedstrijd', open ? `stemmen kan t/m ${kortDatum(new Date(w.aftrap).getTime() + 7 * 864e5)}` : 'stemming gesloten'),
+      winnaar ? h('p', {}, h('b', { text: winnaar }), h('span', { class: 'klein', text: ` · ${hier[0].stemmen} van ${hier[0].totaal} stemmen${open ? ' (tussenstand)' : ''}` })) : h('p', { class: 'klein', text: 'Nog geen stemmen. Wie was er vandaag de beste?' }),
+      open && mijn ? h('div', {}, h('p', { class: 'klein', text: gekozen ? `Jouw stem: ${spelerNaam(gekozen)} (tik een ander om te wijzigen)` : `Stem op de beste speler tegen ${tegenstander(w)} (geheim):` }),
+        h('div', { class: 'knoppen' }, kandidaten.map((s) => h('button', { class: 'chip', 'aria-pressed': String(s.id === gekozen), text: s.naam,
+          onclick: async () => { try { await vraag(sb.rpc('stem_motm', { p_wedstrijd: w.id, p_speler: s.id })); melding(`Gestemd op ${s.naam}`); toon(); } catch (e) { melding(e.message); } } })))) : null);
+  }
+
+  // ---------- Uitslag delen als plaatje ----------
+  function deelKnop(w) {
+    return h('button', { class: 'knop stil klein-knop deel', type: 'button', onclick: () => deelUitslag(w) }, svg(ICOON.deel), 'Delen');
+  }
+  const laadPlaatje = (url) => new Promise((ok) => { if (!url) { ok(null); return; } const img = new Image(); img.crossOrigin = 'anonymous'; img.onload = () => ok(img); img.onerror = () => ok(null); img.src = url; });
+  async function deelUitslag(w, zonderLogos = false) {
+    try {
+      const B = 1080, H = 1080, c = document.createElement('canvas'); c.width = B; c.height = H;
+      const g = c.getContext('2d');
+      const u = uitkomst(w);
+      const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#26314F'); grad.addColorStop(1, '#1F4FBF');
+      g.fillStyle = grad; g.fillRect(0, 0, B, H);
+      for (let x = 0; x < B; x += 56) { g.fillStyle = (x / 56) % 2 ? '#ffffff' : '#1F4FBF'; g.fillRect(x, 0, 28, 18); }
+      g.textAlign = 'center'; g.fillStyle = '#C9D3EA';
+      g.font = '600 34px Inter, system-ui, sans-serif';
+      g.fillText(`${w.soort === 'competitie' ? 'COMPETITIE' : w.soort.toUpperCase()} · ${dagDatum(w.aftrap).toUpperCase()}`, B / 2, 120);
+      const [l1, l2] = zonderLogos ? [null, null] : await Promise.all([laadPlaatje(logoVan(w.thuisteam)), laadPlaatje(logoVan(w.uitteam))]);
+      const logo = (img, naam, x) => {
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, 380, 140, 0, Math.PI * 2); g.fill();
+        if (img) { const s = 200 / Math.max(img.width, img.height); g.drawImage(img, x - (img.width * s) / 2, 380 - (img.height * s) / 2, img.width * s, img.height * s); }
+        else { g.fillStyle = '#26314F'; g.font = '700 90px "Barlow Condensed", sans-serif'; g.fillText(afk(naam), x, 410); }
+        g.fillStyle = '#ffffff'; g.font = '600 40px Inter, system-ui, sans-serif'; g.fillText(naam, x, 580);
+      };
+      logo(l1, w.thuisteam, 270); logo(l2, w.uitteam, 810);
+      g.fillStyle = '#ffffff'; g.font = '700 230px "Barlow Condensed", "Arial Narrow", sans-serif';
+      g.fillText(`${w.goals_thuis} – ${w.goals_uit}`, B / 2, 820);
+      const kleur = { W: '#1E7F4F', G: '#8A93A6', V: '#B42318' }[u];
+      g.fillStyle = kleur; const tekst = UITKOMST[u].toUpperCase(); g.font = '700 48px "Barlow Condensed", sans-serif';
+      const bw = g.measureText(tekst).width + 80; g.beginPath(); g.roundRect((B - bw) / 2, 870, bw, 76, 38); g.fill();
+      g.fillStyle = '#ffffff'; g.fillText(tekst, B / 2, 925);
+      g.fillStyle = '#C9D3EA'; g.font = '500 30px Inter, system-ui, sans-serif'; g.fillText('VV Ruinen 1 · ruinen1.github.io', B / 2, 1030);
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+      const naam = `uitslag-${lokaal(w.aftrap)}.png`;
+      const bestand = new File([blob], naam, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [bestand] })) { await navigator.share({ files: [bestand], text: `${w.thuisteam} – ${w.uitteam} ${w.goals_thuis}-${w.goals_uit}` }); return; }
+      const a = h('a', { href: URL.createObjectURL(blob), download: naam }); document.body.append(a); a.click(); a.remove();
+      melding('Plaatje gedownload');
+    } catch (e) {
+      if (e?.name === 'SecurityError' && !zonderLogos) return deelUitslag(w, true);   // logo mocht niet in het plaatje
+      if (e?.name !== 'AbortError') melding('Delen lukte niet: ' + e.message);
+    }
   }
 
   async function blokkenExtra(volgende, wedstrijden) {
@@ -413,9 +666,10 @@
     };
     const aanwezig = new Set(d.wedstrijden.map((w) => w.soort));
     return [
+      seizoenKeuze(d),
       h('div', { class: 'knoppen' }, SOORTEN.filter(([, s]) => !s || aanwezig.has(s)).map(([naam, s]) =>
         h('button', { class: 'chip', 'aria-pressed': String(programmaFilter === s), text: naam, onclick: () => { programmaFilter = s; toon(); } }))),
-      kaart({}, kaartKop('Komende wedstrijden', 'automatisch bijgewerkt'), komend.length ? komend.map(regel) : h('p', { class: 'leeg', text: 'Geen wedstrijden gepland.' })),
+      kaart({}, kaartKop('Komende wedstrijden'), komend.length ? komend.map(regel) : h('p', { class: 'leeg', text: 'Geen wedstrijden gepland.' })),
       kaart({}, kaartKop('Uitslagen'), gespeeld.length ? gespeeld.map(regel) : h('p', { class: 'leeg', text: 'Nog geen uitslagen.' })),
     ];
   }
@@ -428,7 +682,17 @@
     const blokken = [kaart({},
       h('div', { class: 'rij kaal' }, h('span', { class: 'klein groei', text: `${dagDatum(w.aftrap)} · ${w.soort} · ${w.ruinen_thuis ? 'thuis' : 'uit'}` }), potlood(`#/beheer/w/${w.id}`, 'Wedstrijd bewerken')),
       h('div', { class: 'uitslagregel' }, metLogo(w.thuisteam),
-        h('span', { class: 'score', text: isGespeeld(w) ? `${w.goals_thuis} – ${w.goals_uit}` : (w.tijd_bekend ? tijd(w.aftrap) : '–') }), metLogo(w.uitteam, { class: 'rechts' })))];
+        h('span', { class: 'score', text: isGespeeld(w) ? `${w.goals_thuis} – ${w.goals_uit}` : (w.tijd_bekend ? tijd(w.aftrap) : '–') }), metLogo(w.uitteam, { class: 'rechts' })),
+      isGespeeld(w) ? h('div', { class: 'rij kaal' }, h('span', { class: 'etiket uitkomst ' + uitkomst(w), text: UITKOMST[uitkomst(w)] }), h('span', { class: 'groei' }), deelKnop(w)) : null)];
+    // Onderling: alle duels met deze tegenstander (alle seizoenen)
+    const alle = JSON.parse(localStorage.getItem('r1-openbaar') || 'null')?.wedstrijden || d.wedstrijden;
+    const duels = alle.filter((x) => x.id !== w.id && tegenstander(x) === tegenstander(w) && isGespeeld(x));
+    if (duels.length) {
+      const t = { W: 0, G: 0, V: 0 }; duels.forEach((x) => { t[uitkomst(x)]++; });
+      blokken.push(kaart({}, kaartKop(`Onderling tegen ${tegenstander(w)}`, `${t.W}W · ${t.G}G · ${t.V}V`),
+        duels.reverse().map((x) => h('a', { class: 'rij', href: `#/w/${x.id}` }, h('span', { class: 'groei' }, h('b', { text: `${x.thuisteam} – ${x.uitteam}` }), h('span', { class: 'sub', text: `${dagDatum(x.aftrap)} · ${x.seizoen?.replace('-', '/') || ''}` })),
+          h('span', { class: 'cijfer uitslag ' + uitkomst(x), text: `${x.goals_thuis}–${x.goals_uit}` })))));
+    }
     if (!isTeamlid()) {
       blokken.push(kaart({ class: 'donker' }, h('p', { text: 'Opstelling, doelpuntenmakers en kaarten zie je na inloggen.' }), h('a', { class: 'knop wit', href: '#/inloggen', text: 'Inloggen' })));
       return blokken;
@@ -458,6 +722,7 @@
     }
     const vlag = rollen.filter((r) => r.rol === 'vlagger').map((r) => spelerNaam(r.speler_id));
     if (vlag.length) blokken.push(kaart({}, kaartKop('Vlagger'), h('p', { text: vlag.join(', ') })));
+    if (isGespeeld(w)) blokken.push(await blokStemmen(w));
     return blokken;
   }
 
@@ -466,8 +731,9 @@
     const d = await laadOpenbaar(); toonStoring(d.status);
     const poules = [...new Set(d.stand.map((s) => s.poule))];
     if (!poules.length) return [kaart({}, h('p', { class: 'leeg', text: 'Nog geen stand beschikbaar.' }))];
-    return poules.map((p) => kaart({}, kaartKop(p, 'automatisch bijgewerkt'), standTabel(d.stand.filter((s) => s.poule === p)),
-      /^Beker/.test(p) ? null : vormBolletjes(d.wedstrijden)));
+    return [seizoenKeuze(d), ...poules.map((p) => kaart({}, kaartKop(p), standTabel(d.stand.filter((s) => s.poule === p)),
+      /^Beker/.test(p) ? null : vormBolletjes(d.wedstrijden))),
+    h('p', { class: 'klein uitleg', text: 'Gesp = gespeeld · Saldo = doelpunten voor min tegen · Ptn = punten (3 voor winst, 1 voor gelijk)' })];
   }
 
   // ---------- Pagina: Statistieken ----------
@@ -489,6 +755,31 @@
     const ds = ws.reduce((s, w) => s + voor(w) - tegen(w), 0);
     return h('tr', {}, h('td', { text: label }), h('td', { text: ws.length }), h('td', { text: t.W }), h('td', { text: t.G }), h('td', { text: t.V }),
       h('td', { text: (ds > 0 ? '+' : '') + ds }), h('td', { text: t.W * 3 + t.G }));
+  }
+
+  // Lijngrafiek (SVG, zonder bibliotheek): punten na elke competitiewedstrijd
+  function grafiekVerloop(ws) {
+    const comp = ws.filter((w) => w.soort === 'competitie');
+    if (comp.length < 2) return null;
+    let tot = 0; const pts = comp.map((w) => { tot += { W: 3, G: 1, V: 0 }[uitkomst(w)]; return { w, p: tot }; });
+    const B = 320, H = 150, L = 26, R = 8, T = 12, O = 22;
+    const max = Math.max(3, ...pts.map((x) => x.p)), maxR = comp.length * 3;
+    const x = (i) => L + (i * (B - L - R)) / (pts.length - 1), y = (v) => T + (H - T - O) * (1 - v / max);
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v)); return e; };
+    const s = el('svg', { viewBox: `0 0 ${B} ${H}`, class: 'grafiek', role: 'img', 'aria-label': `Punten na elke wedstrijd, nu ${tot}` });
+    for (const v of [0, Math.round(max / 2), max]) {
+      s.append(el('line', { x1: L, x2: B - R, y1: y(v), y2: y(v), class: 'raster' }));
+      const t = el('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'as' }); t.textContent = v; s.append(t);
+    }
+    // Gemiddeld 1,5 punt per wedstrijd als hulplijn
+    s.append(el('line', { x1: x(0), y1: y(1.5), x2: x(pts.length - 1), y2: y(Math.min(max, 1.5 * pts.length)), class: 'hulplijn' }));
+    s.append(el('polyline', { points: pts.map((q, i) => `${x(i)},${y(q.p)}`).join(' '), class: 'lijn' }));
+    pts.forEach((q, i) => { const c = el('circle', { cx: x(i), cy: y(q.p), r: 4, class: 'punt ' + uitkomst(q.w) }); const ti = el('title', {}); ti.textContent = `${tegenstander(q.w)} ${q.w.goals_thuis}-${q.w.goals_uit}: ${q.p} pnt`; c.append(ti); s.append(c); });
+    const lab = el('text', { x: B - R, y: H - 4, 'text-anchor': 'end', class: 'as' }); lab.textContent = `wedstrijd ${pts.length}`; s.append(lab);
+    const lab0 = el('text', { x: L, y: H - 4, class: 'as' }); lab0.textContent = 'wedstrijd 1'; s.append(lab0);
+    return kaart({}, kaartKop('Puntenverloop', `${tot} van ${maxR} punten`), s,
+      h('p', { class: 'klein', text: 'Elk bolletje is een competitiewedstrijd (groen winst, grijs gelijk, rood verlies). De stippellijn is 1,5 punt per wedstrijd.' }));
   }
 
   async function paginaStatistieken() {
@@ -517,6 +808,7 @@
     const filterNaam = statsFilter ? ` (${statsFilter})` : '';
 
     const blokken = [
+      seizoenKeuze(d),
       h('div', { class: 'knoppen' }, SOORTEN.map(([naam, s]) => {
         const leeg = s && perSoort(s) === 0;
         return h('button', { class: 'chip', 'aria-pressed': String(statsFilter === s), disabled: leeg || null, title: leeg ? `Nog geen ${naam.toLowerCase()}wedstrijden gespeeld` : null,
@@ -545,8 +837,20 @@
         kaart({}, kaartKop('Reeksen'),
           [['Nu ongeslagen', r.nuOng], ['Nu op rij gewonnen', r.nuWinst], ['Langste reeks ongeslagen', r.langOng], ['Langste reeks zonder tegengoal', r.langNul]]
             .map(([l, v]) => h('div', { class: 'rij' }, h('span', { text: l }), h('span', { class: 'cijfer', text: `${v}×` })))),
+        grafiekVerloop(teamWs),
         kaart({}, kaartKop('Records'), recordRegel('Grootste overwinning', grootsteWinst), recordRegel('Grootste nederlaag', grootsteVerlies),
+          recordRegel('Meeste doelpunten in één wedstrijd', [...teamWs].sort((a, b) => (b.goals_thuis + b.goals_uit) - (a.goals_thuis + a.goals_uit))[0]),
           !grootsteWinst && !grootsteVerlies ? h('p', { class: 'leeg', text: 'Nog geen overwinning of nederlaag.' }) : null));
+      // Man van de wedstrijd: seizoensklassement (aantal keer gekozen)
+      const motm = await vraag(sb.rpc('motm_uitslag')).catch(() => []);
+      const perW = {};
+      motm.filter((m) => teamWs.some((w) => w.id === m.wedstrijd_id)).forEach((m) => { (perW[m.wedstrijd_id] ??= []).push(m); });
+      const keer = {};
+      Object.values(perW).forEach((lijst) => { const top = Math.max(...lijst.map((m) => m.stemmen)); lijst.filter((m) => m.stemmen === top).forEach((m) => { keer[m.speler_id] = (keer[m.speler_id] || 0) + 1; }); });
+      const rang = Object.entries(keer).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      blokken.push(kaart({}, kaartKop('🏆 Man van de wedstrijd', 'aantal keer gekozen'),
+        rang.length ? rang.map(([id, n], i) => h('div', { class: 'rij' }, h('span', { class: 'nr', text: i + 1 }), h('b', { class: 'groei', text: spelerNaam(id) }), h('span', { class: 'cijfer', text: `${n}×` })))
+          : h('p', { class: 'leeg', text: 'Na elke wedstrijd kan iedereen een week lang stemmen, op de startpagina of de wedstrijdpagina.' })));
     } else {
       blokken.push(kaart({}, h('p', { class: 'leeg', text: `Nog geen ${statsFilter ? statsFilter + 'wedstrijden' : 'wedstrijden'} gespeeld.` })));
     }
@@ -712,13 +1016,14 @@
   async function paginaMeer() {
     if (!isTeamlid()) return paginaInloggen();
     const o = st.onderdelen;
-    const links = [['#/stand', 'Stand', 'Competitie en beker']];
+    const links = [['#/trainingen', 'Trainingen', 'Aan- en afmelden'], ['#/stand', 'Stand', 'Competitie en beker']];
     if (o.koeljoppe) links.push(['#/kratje', '🍺 Kratje bier & 🥨 hapjes', 'Rooster en telling']);
     if (o.statuten) links.push(['#/statuten', 'Statuten', 'De regels en hun prijs']);
     if (o.blakers) links.push(['#/blakers', 'Blakers', 'Openstaand en archief']);
     if (o.verjaardagen) links.push(['#/verjaardagen', 'Verjaardagen', 'Wie is er binnenkort jarig']);
     if (!alsApp()) links.push(['#/app', 'Op je beginscherm', 'Installeer als app']);
     const blokken = [kaart({}, links.map(([href, t, sub]) => h('a', { class: 'rij', href, style: null }, h('span', {}, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }))))];
+    blokken.push(await blokMeldingen());
     if (o.agenda !== false) blokken.push(await blokAgenda());
     const ik = st.spelers.find((s) => s.id === st.profiel.speler_id);
     let mijnVerjaardag = null;
@@ -735,11 +1040,59 @@
       h('button', { class: 'knop stil', text: 'Uitloggen', onclick: uitloggen })));
     return blokken;
   }
+  // ---------- Pushmeldingen ----------
+  const SOORTEN_MELDING = [['kratje', 'Kratje bier en hapjes (avond ervoor, als jij aan de beurt bent)'], ['aanmelden', 'Herinnering aanmelden (twee dagen voor een wedstrijd)'],
+    ['training', 'Training afgelast of verplaatst'], ['wedstrijd', 'Wedstrijd afgelast of andere aftrap']];
+  const naarBytes = (b64) => { const p = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); };
+  const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  async function blokMeldingen() {
+    const kan = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    const kop = kaartKop('Meldingen op je telefoon', null, svg(ICOON.bel));
+    if (!kan) {
+      return kaart({}, kop, h('p', { class: 'klein', text: isIos() && !alsApp()
+        ? 'Op de iPhone werken meldingen alleen in de app: zet de site eerst op je beginscherm (zie hierboven), open hem daarvandaan en zet hier meldingen aan.'
+        : 'Deze browser ondersteunt geen meldingen. Probeer Chrome of Safari, of zet de site op je beginscherm.' }));
+    }
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((ok) => setTimeout(() => ok(null), 3000))]);
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    const rij = sub ? (await vraag(sb.from('push_abonnementen').select('*').eq('endpoint', sub.endpoint)))[0] : null;
+    if (!sub || !rij) {
+      if (Notification.permission === 'denied') return kaart({}, kop, h('p', { class: 'klein', text: 'Je hebt meldingen voor deze site geblokkeerd. Zet ze aan in de instellingen van je telefoon of browser, en kom dan hier terug.' }));
+      return kaart({}, kop, h('p', { class: 'klein', text: 'Krijg een seintje als jij het kratje of de hapjes moet meenemen, als je je nog niet hebt aangemeld, of als een training of wedstrijd wordt afgelast. Per telefoon aan te zetten.' }),
+        h('button', { class: 'knop', text: 'Meldingen aanzetten', onclick: async (e) => {
+          e.target.disabled = true;
+          try {
+            if (!st.instellingen.vapid_publiek) throw new Error('Meldingen zijn nog niet ingesteld');
+            if (await Notification.requestPermission() !== 'granted') throw new Error('Geen toestemming gekregen voor meldingen');
+            const r = reg || await navigator.serviceWorker.ready;
+            const nieuw = sub || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: naarBytes(st.instellingen.vapid_publiek) });
+            const j = nieuw.toJSON();
+            await vraag(sb.from('push_abonnementen').upsert({ endpoint: j.endpoint, profiel_id: st.profiel.id, p256dh: j.keys.p256dh, auth: j.keys.auth }));
+            melding('Meldingen staan aan'); toon();
+          } catch (err) { melding(err.message); e.target.disabled = false; }
+        } }));
+    }
+    const zet = async (soort) => {
+      const nieuw = rij.soorten.includes(soort) ? rij.soorten.filter((x) => x !== soort) : [...rij.soorten, soort];
+      try { await vraag(sb.from('push_abonnementen').update({ soorten: nieuw }).eq('endpoint', rij.endpoint)); toon(); } catch (e) { melding(e.message); }
+    };
+    return kaart({}, kop, h('p', { class: 'goed', text: 'Meldingen staan aan op deze telefoon.' }),
+      SOORTEN_MELDING.map(([k, label]) => h('div', { class: 'rij' }, h('span', { class: 'groei klein-tekst', text: label }),
+        h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(rij.soorten.includes(k)), 'aria-label': label, onclick: () => zet(k) }, h('span')))),
+      h('div', { class: 'knoppen' },
+        h('button', { class: 'knop stil klein-knop', text: 'Stuur testmelding', onclick: async () => {
+          const { data, error } = await sb.functions.invoke('meldingen', { body: { actie: 'test' } });
+          melding(error ? 'Test mislukt: ' + error.message : data?.verstuurd ? 'Testmelding verstuurd' : 'Geen telefoon gevonden om naar te sturen');
+        } }),
+        h('button', { class: 'knop stil klein-knop', text: 'Uitzetten', onclick: async () => {
+          try { await vraag(sb.from('push_abonnementen').delete().eq('endpoint', rij.endpoint)); await sub.unsubscribe(); melding('Meldingen uitgezet'); toon(); } catch (e) { melding(e.message); }
+        } })));
+  }
   async function blokAgenda() {
     let s = (await vraag(sb.from('agenda_sleutels').select('sleutel').eq('profiel_id', st.profiel.id).maybeSingle()));
     const url = s ? `${C.supabaseUrl}/functions/v1/agenda?k=${s.sleutel}` : null;
     return kaart({}, kaartKop('Agenda-abonnement'),
-      h('p', { class: 'klein', text: 'Alle wedstrijden met verzameltijd en adres in je telefoonagenda. Wijzigingen en afgelastingen komen er vanzelf in. Deel deze link niet: hij is persoonlijk.' }),
+      h('p', { class: 'klein', text: 'Wedstrijden en trainingen in je telefoonagenda, met verzameltijd en adres. Wijzigingen en afgelastingen komen er vanzelf in. Afgemeld? Dan staat er een ❌ voor; nog niet gereageerd op een wedstrijd: een ❓. Deel deze link niet: hij is persoonlijk.' }),
       url ? [h('a', { class: 'knop', href: url.replace(/^https:/, 'webcal:'), text: 'Toevoegen aan agenda' }),
         h('button', { class: 'knop stil', text: 'Link kopiëren', onclick: async () => { await navigator.clipboard.writeText(url); melding('Link gekopieerd'); } }),
         h('details', { class: 'meer-menu' }, h('summary', { 'aria-label': 'Meer opties', title: 'Meer opties' }, svg(ICOON.meer)),
@@ -849,6 +1202,11 @@
     const perSpeler = {}; open.forEach((b) => { perSpeler[b.speler_id] = (perSpeler[b.speler_id] || 0) + Number(b.prijs); });
     const blokken = [kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
       Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' }))];
+    // Klassement: wie kreeg er dit seizoen de meeste (vervallen telt niet mee)
+    const telt = {}; blakers.filter((b) => b.status !== 'vervallen').forEach((b) => { telt[b.speler_id] = (telt[b.speler_id] || 0) + 1; });
+    const rang = Object.entries(telt).sort((a, b) => b[1] - a[1] || spelerNaam(a[0]).localeCompare(spelerNaam(b[0])));
+    if (rang.length) blokken.push(kaart({}, kaartKop('Blakerklassement', 'aantal gekregen, ook ingelost'),
+      rang.slice(0, 10).map(([id, n], i) => h('div', { class: 'rij' + (id === st.profiel?.speler_id ? ' ik' : '') }, h('span', { class: 'nr', text: i === 0 ? '🍺' : i + 1 }), h('b', { class: 'groei', text: spelerNaam(id) }), h('span', { class: 'cijfer', text: `${n}×` })))));
     blokken.push(kaart({}, kaartKop('Alle blakers'), blakers.length ? blakers.map((b) => h('div', { class: 'rij' },
       h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}` })),
       isBeheerder() ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
@@ -888,7 +1246,7 @@
       !metOpstelling.has(w.id) && w.status === 'gespeeld' ? h('span', { class: 'etiket rood', text: 'invoeren' }) : h('span', { text: '→' }));
     return [
       teDoen.length ? h('p', { class: 'waarschuwing', text: `${teDoen.length} gespeelde wedstrijd(en) nog niet ingevoerd.` }) : null,
-      kaart({}, [['#/beheer/toegang', `Teamleden en toegang${aanvragen.length ? ` (${aanvragen.length} aanvraag)` : ''}`], ['#/beheer/spelers', 'Spelerslijst'], ['#/beheer/opvallend', 'Opvallend'], ['#/beheer/logos', "Clublogo's"], ...(st.onderdelen.koeljoppe ? [['#/kratje', 'Kratje bier & hapjes']] : []), ['#/beheer/regels', 'Regels en onderdelen']]
+      kaart({}, [['#/beheer/toegang', `Teamleden en toegang${aanvragen.length ? ` (${aanvragen.length} aanvraag)` : ''}`], ['#/beheer/spelers', 'Spelerslijst'], ['#/beheer/trainingen', 'Trainingen'], ['#/beheer/plakken', 'Uitslagen en stand plakken'], ['#/beheer/opvallend', 'Opvallend'], ['#/beheer/logos', "Clublogo's"], ...(st.onderdelen.koeljoppe ? [['#/kratje', 'Kratje bier & hapjes']] : []), ['#/beheer/regels', 'Regels en onderdelen'], ['#/beheer/logboek', 'Logboek: wie wijzigde wat']]
         .map(([href, t]) => h('a', { class: 'rij', href }, h('b', { text: t }), h('span', { text: '→' })))),
       kaart({}, kaartKop('Gespeeld'), wedstrijden.filter((w) => w.status === 'gespeeld').map(regel)),
       kaart({}, kaartKop('Komend'), wedstrijden.filter((w) => w.status !== 'gespeeld' && new Date(w.aftrap).getTime() > nu - 6 * 3600e3).reverse().map(regel)),
@@ -948,6 +1306,138 @@
       kaart({}, kaartKop("Clublogo's", `${metEigen.size} van ${namen.length}`), namen.map((naam) => h('div', { class: 'rij' },
         embleem(naam, naam === ONS), h('span', { class: 'groei' }, h('b', { text: naam }), h('span', { class: 'sub', text: metEigen.has(naam) ? 'eigen logo' : naam === ONS ? 'standaard clublogo' : 'nog geen logo' })),
         kies(naam), weg(naam)))),
+    ];
+  }
+
+  // ---------- Beheer: uitslagen en stand plakken (bijv. van HollandseVelden) ----------
+  // Alles gebeurt in de browser: de tekst wordt gelezen, je ziet eerst wat er verandert, en pas na 'Toepassen' wordt er iets opgeslagen.
+  const zonderLinks = (t) => t.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const naamSleutel = (n) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+1$/, '')
+    .split(/[\s.]+/).filter((w) => w && !['vv', 'sv', 'sc', 'fc', 'rkvv', 'v', 'c'].includes(w)).join('').replace(/[^a-z0-9]/g, '');
+  function leesUitslagen(tekst, startJaar) {
+    const t = zonderLinks(tekst).split(/[\n\t]+/).map((x) => x.trim()).filter(Boolean);
+    const uit = [];
+    for (let i = 0; i < t.length; i++) {
+      const dm = t[i].match(/^(\d{1,2})-(\d{1,2})(?:-(\d{2,4}))?$/);
+      if (!dm) continue;
+      const thuis = t[i + 1];
+      let g1, g2, uitteam;
+      if (/^\d+$/.test(t[i + 2] || '') && t[i + 3] === '-' && /^\d+$/.test(t[i + 4] || '')) { g1 = t[i + 2]; g2 = t[i + 4]; uitteam = t[i + 5]; }
+      else { const m = (t[i + 2] || '').match(/^(\d+)\s*[-–]\s*(\d+)$/); if (m) { g1 = m[1]; g2 = m[2]; uitteam = t[i + 3]; } }
+      if (!thuis || g1 === undefined || !uitteam) continue;
+      const maand = Number(dm[2]);
+      const jaar = dm[3] ? Number(dm[3].length === 2 ? '20' + dm[3] : dm[3]) : (maand >= 7 ? startJaar : startJaar + 1);
+      uit.push({ datum: `${jaar}-${String(maand).padStart(2, '0')}-${dm[1].padStart(2, '0')}`, thuis, uit: uitteam, gt: Number(g1), gu: Number(g2) });
+    }
+    return uit;
+  }
+  function leesStand(tekst) {
+    const regels = zonderLinks(tekst).split('\n').map((x) => x.trim());
+    const rijen = [];
+    const getal = /^[+-]?\d+$/;
+    for (let i = 0; i < regels.length; i++) {
+      const een = regels[i].match(/^(\d+)\s+(.+?)\s+(\d+)\s+(\d+)-(\d+)-(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([+-]?\d+)/);
+      const los = regels[i].match(/^(\d+)\s+(\d+)-(\d+)-(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([+-]?\d+)/);
+      let r = null;
+      if (een) r = { team: een[2], gs: +een[3], gw: +een[4], gl: +een[5], vl: +een[6], pt: +een[7], dv: +een[8], dt: +een[9] };
+      else if (los) {
+        let j = i - 1;
+        while (j >= 0 && (!regels[j] || getal.test(regels[j]))) j--;
+        if (j >= 0) r = { team: regels[j], gs: +los[1], gw: +los[2], gl: +los[3], vl: +los[4], pt: +los[5], dv: +los[6], dt: +los[7] };
+      }
+      if (r && r.gs === r.gw + r.gl + r.vl && r.pt === 3 * r.gw + r.gl) rijen.push(r);
+    }
+    const poule = (tekst.match(/Ranglijst\s+([^\n]+)/) || tekst.match(/Stand\s+([^\n·]+?)\s*·/) || [])[1]?.trim();
+    return { poule, rijen: rijen.map((r, i) => ({ ...r, positie: i + 1 })) };
+  }
+  async function paginaPlakken() {
+    if (!isBeheerder()) return paginaInloggen();
+    const d = await laadOpenbaar();
+    const seizoen = (d.seizoenen || []).find((s) => s.actief);
+    const startJaar = Number(String(seizoen?.start || new Date().getFullYear()).slice(0, 4));
+    const bekend = new Map();
+    for (const n of [ONS, ...d.stand.map((s) => s.team), ...d.wedstrijden.flatMap((w) => [w.thuisteam, w.uitteam]), ...(d.clubs || []).map((c) => c.naam)]) if (n) bekend.set(naamSleutel(n), n);
+    const naar = (n) => bekend.get(naamSleutel(n)) || `${n.replace(/\s+1$/, '')} 1`;
+    const compPoule = d.stand.find((s) => !/^Beker/.test(s.poule))?.poule;
+    const vak = h('textarea', { id: 'plak', rows: 8, placeholder: 'Plak hier de tekst van de pagina met gespeelde wedstrijden of de stand' });
+    const resultaat = h('div', {});
+    const lees = () => {
+      const ws = leesUitslagen(vak.value, startJaar).map((x) => ({ ...x, thuis: naar(x.thuis), uit: naar(x.uit) })).filter((x) => x.thuis === ONS || x.uit === ONS);
+      const stand = leesStand(vak.value);
+      const plan = { nieuw: [], wijzig: [], gelijk: 0, stand: [] };
+      for (const x of ws) {
+        const w = d.wedstrijden.find((y) => lokaal(y.aftrap) === x.datum && y.thuisteam === x.thuis && y.uitteam === x.uit)
+          || d.wedstrijden.find((y) => lokaal(y.aftrap) === x.datum && tegenstander(y) === (x.thuis === ONS ? x.uit : x.thuis));
+        if (!w) plan.nieuw.push(x);
+        else if (w.goals_thuis === x.gt && w.goals_uit === x.gu && w.status === 'gespeeld') plan.gelijk++;
+        else plan.wijzig.push({ ...x, w });
+      }
+      const poule = compPoule || stand.poule;
+      for (const r of stand.rijen) {
+        const team = naar(r.team);
+        const oud = d.stand.find((s) => s.poule === poule && s.team === team);
+        if (!oud || ['positie', 'gs', 'gw', 'gl', 'vl', 'dv', 'dt', 'pt'].some((k) => oud[k] !== r[k])) plan.stand.push({ ...r, team, poule, oud });
+      }
+      const niets = !plan.nieuw.length && !plan.wijzig.length && !plan.stand.length;
+      resultaat.replaceChildren(kaart({ class: 'accent' }, kaartKop('Gevonden'),
+        h('p', { class: 'klein', text: `${ws.length} wedstrijd(en) van ${ONS} · ${stand.rijen.length} regel(s) van de stand${plan.gelijk ? ` · ${plan.gelijk} uitslag(en) stonden er al goed in` : ''}` }),
+        plan.nieuw.map((x) => h('div', { class: 'rij' }, h('span', { class: 'groei', text: `${x.datum.split('-').reverse().join('-')} · ${x.thuis} – ${x.uit}` }), h('span', { class: 'etiket groen', text: `nieuw ${x.gt}–${x.gu}` }))),
+        plan.wijzig.map((x) => h('div', { class: 'rij' }, h('span', { class: 'groei', text: `${x.datum.split('-').reverse().join('-')} · ${x.thuis} – ${x.uit}` }), h('span', { class: 'etiket', text: `${x.w.goals_thuis ?? '?'}–${x.w.goals_uit ?? '?'} → ${x.gt}–${x.gu}` }))),
+        plan.stand.length ? h('p', { class: 'klein', text: `Stand ${poule || ''}: ${plan.stand.length} team(s) bijwerken (${plan.stand.map((r) => r.team).join(', ')})` }) : null,
+        niets ? h('p', { class: 'goed', text: ws.length || stand.rijen.length ? 'Alles staat al goed. Er hoeft niets te veranderen.' : 'Ik kon in deze tekst geen uitslagen of stand herkennen.' }) : null,
+        !niets ? h('button', { class: 'knop', text: 'Toepassen', onclick: async (e) => {
+          e.target.disabled = true;
+          try {
+            for (const x of plan.nieuw) {
+              await vraag(sb.from('wedstrijden').insert({ seizoen: seizoen.id, soort: 'competitie', aftrap: new Date(`${x.datum}T12:00:00`).toISOString(), tijd_bekend: false,
+                thuisteam: x.thuis, uitteam: x.uit, ruinen_thuis: x.thuis === ONS, tegenstander: x.thuis === ONS ? x.uit : x.thuis, goals_thuis: x.gt, goals_uit: x.gu, status: 'gespeeld', bron: 'handmatig' }));
+            }
+            for (const x of plan.wijzig) await vraag(sb.from('wedstrijden').update({ goals_thuis: x.gt, goals_uit: x.gu, status: 'gespeeld' }).eq('id', x.w.id));
+            if (plan.stand.length) {
+              if (!poule) throw new Error('Onbekende poule');
+              await vraag(sb.from('stand').upsert(plan.stand.map((r) => ({ seizoen: seizoen.id, poule, positie: r.positie, team: r.team, gs: r.gs, gw: r.gw, gl: r.gl, vl: r.vl, dv: r.dv, dt: r.dt, pt: r.pt, bijgewerkt_op: new Date().toISOString() })), { onConflict: 'seizoen,poule,team' }));
+            }
+            melding('Bijgewerkt'); vak.value = ''; toon();
+          } catch (err) { melding('Opslaan lukte niet: ' + err.message); e.target.disabled = false; }
+        } }) : null));
+    };
+    return [
+      h('p', { class: 'klein', text: 'Handig als de clubsite niet bereikbaar is. Ga naar de pagina met gespeelde wedstrijden of de stand (bijvoorbeeld op HollandseVelden), selecteer alles, kopieer en plak het hieronder. Je ziet eerst wat er verandert.' }),
+      kaart({}, h('label', { class: 'veld', for: 'plak' }, 'Geplakte tekst', vak), h('button', { class: 'knop rand', text: 'Lees de tekst', onclick: lees })),
+      resultaat,
+    ];
+  }
+
+  // ---------- Beheer: logboek ----------
+  const LOG_ACTIE = { INSERT: 'toegevoegd', UPDATE: 'gewijzigd', DELETE: 'verwijderd' };
+  const LOG_TABEL = { wedstrijden: 'Wedstrijd', spelers: 'Speler', profielen: 'Account', instellingen: 'Instelling', statuten: 'Regel', blakers: 'Blaker', vrijstellingen: 'Vrijstelling', uitnodigingen: 'Uitnodiging', opvallend: 'Opvallend', trainingen: 'Training', trainingsschema: 'Trainingsschema' };
+  function logOnderwerp(x) {
+    const r = x.nieuw || x.oud || {};
+    switch (x.tabel) {
+      case 'wedstrijden': return `${r.thuisteam} – ${r.uitteam}${r.goals_thuis != null ? ` (${r.goals_thuis}-${r.goals_uit})` : ''}`;
+      case 'spelers': return r.naam;
+      case 'profielen': case 'uitnodigingen': return r.email;
+      case 'instellingen': return r.sleutel;
+      case 'statuten': return r.tekst;
+      case 'blakers': return `${spelerNaam(r.speler_id)}: ${r.reden}${x.actie === 'UPDATE' ? ` → ${r.status}` : ''}`;
+      case 'trainingen': return `${r.begin ? dagDatum(r.begin) : ''}${r.status === 'afgelast' ? ' (afgelast)' : ''}`;
+      case 'trainingsschema': return `${WEEKDAGEN[(r.weekdag || 1) - 1]} ${String(r.begintijd || '').slice(0, 5)}`;
+      case 'opvallend': return r.onderwerp;
+      default: return '';
+    }
+  }
+  async function paginaLogboek() {
+    if (!isBeheerder()) return paginaInloggen();
+    const [log, profielen] = await Promise.all([vraag(sb.from('wijzigingen').select('*').order('op', { ascending: false }).limit(150)), vraag(sb.from('profielen').select('id,email,speler_id'))]);
+    const wie = (id) => { if (!id) return 'automatisch'; const p = profielen.find((x) => x.id === id); return p ? (p.speler_id ? spelerNaam(p.speler_id) : p.email) : 'onbekend'; };
+    const velden = (x) => x.actie === 'UPDATE' && x.oud && x.nieuw ? Object.keys(x.nieuw).filter((k) => !['bijgewerkt_op', 'handmatige_velden'].includes(k) && JSON.stringify(x.oud[k]) !== JSON.stringify(x.nieuw[k])) : [];
+    const handmatig = log.filter((x) => x.door);
+    return [
+      h('p', { class: 'klein', text: 'Wat beheerders de laatste tijd hebben gewijzigd. Automatische updates van de clubsite staan er niet tussen.' }),
+      kaart({}, kaartKop('Logboek', `${handmatig.length} wijzigingen`), handmatig.length ? handmatig.map((x) => h('div', { class: 'rij' },
+        h('span', { class: 'groei' }, h('b', { text: `${LOG_TABEL[x.tabel] || x.tabel} ${LOG_ACTIE[x.actie]}` }),
+          h('span', { class: 'sub', text: [logOnderwerp(x), velden(x).length ? `(${velden(x).join(', ')})` : null].filter(Boolean).join(' ') })),
+        h('span', { class: 'klein rechts-tekst', text: `${wie(x.door)}\n${kortDatum(x.op)} ${tijd(x.op)}` }))) : h('p', { class: 'leeg', text: 'Nog geen wijzigingen.' })),
     ];
   }
 
@@ -1274,6 +1764,8 @@
     [/^w\/([0-9a-f-]{36})$/, paginaWedstrijd, 'Wedstrijd'], [/^beheer$/, paginaBeheer, 'Beheer'], [/^beheer\/w\/([0-9a-f-]{36})$/, paginaWedstrijdBeheer, 'Wedstrijd invoeren'],
     [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'], [/^beheer\/toegang$/, paginaToegang, 'Toegang'],
     [/^beheer\/opvallend$/, paginaOpvallend, 'Opvallend'], [/^beheer[/]logos$/, paginaLogos, "Clublogo's"], [/^beheer\/regels$/, paginaRegels, 'Regels en onderdelen'],
+    [/^trainingen$/, paginaTrainingen, 'Trainingen'], [/^beheer[/]trainingen$/, paginaTrainingBeheer, 'Trainingen'], [/^beheer[/]training[/]([0-9a-f-]{36})$/, paginaTrainingBewerk, 'Training aanpassen'],
+    [/^beheer[/]plakken$/, paginaPlakken, 'Uitslagen plakken'], [/^beheer[/]logboek$/, paginaLogboek, 'Logboek'],
   ];
   let bezig = 0;
   async function toon() {
@@ -1285,16 +1777,42 @@
     tekenKop(route.startsWith('beheer') ? 'Beheer' : (route ? 'Ruinen 1' : 'VV Ruinen · seizoen 26/27'), titel);
     tekenTabbalk(route);
     const main = $('#inhoud');
+    // Duurt het laden even? Dan grijze vlakken in de vorm van kaarten (springt minder dan 'Laden…')
+    const wachter = setTimeout(() => { if (nr === bezig) main.replaceChildren(...skelet()); }, 160);
     try {
       const blokken = await pagina(arg);
+      clearTimeout(wachter);
       if (nr !== bezig) return;
       main.replaceChildren(...[blokken].flat(Infinity).filter(Boolean));
     } catch (e) {
+      clearTimeout(wachter);
       if (nr !== bezig) return;
       main.replaceChildren(kaart({}, h('p', { class: 'waarschuwing', text: 'Er ging iets mis bij het laden. Probeer het opnieuw.' }), h('p', { class: 'klein', text: e.message })));
     }
     document.title = titel === 'Ruinen 1' ? 'Ruinen 1' : `${titel} · Ruinen 1`;
   }
+
+  const skelet = () => ['b1', 'b2', 'b3'].map((k) => h('div', { class: 'kaart skelet', 'aria-hidden': 'true' }, h('span', { class: 'balk kort' }), h('span', { class: 'balk ' + k })));
+
+  // Vegen tussen de tabbladen (zoals in sport-apps). Niet in tabellen, formulieren of als er tekst geselecteerd wordt.
+  let veeg = null;
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    veeg = e.touches.length === 1 && !e.target.closest('input, textarea, select, .tabel, .knoppen, details, .grafiek, .tabbalk') ? { x: t.clientX, y: t.clientY, tijd: Date.now() } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!veeg) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - veeg.x, dy = t.clientY - veeg.y;
+    const snel = Date.now() - veeg.tijd < 600;
+    veeg = null;
+    if (!snel || Math.abs(dx) < 80 || Math.abs(dy) > 50 || String(window.getSelection?.() || '')) return;
+    const tabs = [...document.querySelectorAll('#tabbalk a')];
+    const i = tabs.findIndex((a) => a.getAttribute('aria-current') === 'page');
+    if (i < 0) return;
+    const doel = tabs[i + (dx < 0 ? 1 : -1)];
+    if (doel) location.hash = doel.getAttribute('href');
+  }, { passive: true });
 
   async function start() {
     await laadGebruiker().catch(() => {});
