@@ -70,6 +70,7 @@ with sync_playwright() as p:
         pg.context.route('**/*.supabase.co/**', antwoord)
         if ROL != 'anon': pg.context.add_init_script(f"localStorage.setItem('sb-fjflshepxnizrcrhxgqs-auth-token', {json.dumps(json.dumps(sessie))});")
     if os.environ.get('DATUM'): pg.clock.set_fixed_time(datetime.datetime.fromisoformat(os.environ['DATUM']))
+    if os.environ.get('ALSAPP'): pg.add_init_script("const _m=window.matchMedia.bind(window);window.matchMedia=(q)=>q.includes('standalone')?{matches:true,media:q,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}:_m(q);Object.defineProperty(Notification,'permission',{get:()=>'default'});")
     pg.on('pageerror', lambda e: fouten.append(str(e)))
     pg.on('console', lambda m: fouten.append(m.text) if m.type == 'error' else None)
     paginas = sys.argv[2].replace('WID', 'w/' + F['wedstrijden'][1]['id']).split(',') if len(sys.argv) > 2 else ['']

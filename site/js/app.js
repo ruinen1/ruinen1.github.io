@@ -1123,7 +1123,7 @@
     const rij = sub ? (await vraag(sb.from('push_abonnementen').select('*').eq('endpoint', sub.endpoint)))[0] : null;
     if (!sub || !rij) {
       if (Notification.permission === 'denied') return kaart({}, kop, h('p', { class: 'klein', text: 'Je hebt meldingen voor deze site geblokkeerd. Zet ze aan in de instellingen van je telefoon of browser, en kom dan hier terug.' }));
-      return kaart({}, kop, h('p', { class: 'klein', text: 'Krijg een seintje als jij het kratje of de hapjes moet meenemen, als je je nog niet hebt aangemeld, of als een training of wedstrijd wordt afgelast. Per telefoon aan te zetten.' }),
+      return kaart({}, kop, h('p', { class: 'klein', text: BLAKERMODUS ? 'Krijg een seintje bij een nieuwe blaker, een indiening en de beoordeling ervan. Per telefoon aan te zetten.' : 'Krijg een seintje als jij het kratje of de hapjes moet meenemen, als je je nog niet hebt aangemeld, of als een training of wedstrijd wordt afgelast. Per telefoon aan te zetten.' }),
         h('button', { class: 'knop', text: 'Meldingen aanzetten', onclick: async (e) => {
           e.target.disabled = true;
           try {
@@ -1322,7 +1322,7 @@
     const open = blakers.filter((b) => b.status === 'open');
     const perSpeler = {}; open.forEach((b) => { perSpeler[b.speler_id] = (perSpeler[b.speler_id] || 0) + Number(b.prijs); });
     const mijnOpen = open.filter((b) => b.speler_id === st.profiel?.speler_id).length;
-    const blokken = [];
+    const blokken = [BLAKERMODUS ? blokPushOproep() : null];
     if (BLAKERMODUS && mijnOpen) blokken.push(h('a', { class: 'knop', href: '#/indienen', text: `📸 ${mijnOpen} blaker${mijnOpen > 1 ? 's' : ''} inlossen met een foto` }));
     blokken.push(kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
       Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' })));
@@ -1878,14 +1878,25 @@
     await laadBerichten();
     const vorige = gelezenTot();
     if (st.berichten.length) bewaar('r1-gelezen', st.berichten[0].op);
-    tekenKop('Ruinen 1', 'Meldingen');
-    return kaart({}, kaartKop('Meldingen', 'laatste 60 dagen'),
+    tekenKop(BLAKERMODUS ? 'Ruinen 1 · blakers' : 'Ruinen 1', 'Meldingen');
+    // In de app: meldingen aanzetten staat hier direct bovenaan (niet alleen in de instellingen)
+    const pushAan = 'Notification' in window && Notification.permission === 'granted' && !!lees('r1-push');
+    const pushBlok = alsApp() || !pushAan ? (pushAan
+      ? h('a', { class: 'rij kaart', href: '#/instellingen' }, h('span', { class: 'groei status-goed', text: '✅ Pushmeldingen staan aan op deze telefoon' }), h('span', { class: 'klein', text: 'Instellen →' }))
+      : await blokMeldingen()) : null;
+    return [pushBlok, kaart({}, kaartKop('Meldingen', 'laatste 60 dagen'),
       st.berichten.length ? st.berichten.map((b) => {
         const intern = b.url && b.url.startsWith(location.origin + location.pathname) ? b.url.slice((location.origin + location.pathname).length) : null;
         return h(intern ? 'a' : 'div', { class: 'rij bericht' + (b.op > vorige ? ' nieuw' : ''), href: intern || null },
           h('span', { class: 'groei' }, h('b', { text: b.titel }), b.tekst ? h('span', { class: 'sub', text: b.tekst }) : null, h('span', { class: 'sub', text: `${kortDatum(b.op)} ${tijd(b.op)}` })),
           intern ? h('span', { text: '→' }) : null);
-      }) : h('p', { class: 'leeg', text: 'Nog geen meldingen. Hier komt alles wat de app naar je telefoon stuurt, ook als je meldingen uit hebt staan.' }));
+      }) : h('p', { class: 'leeg', text: 'Nog geen meldingen. Hier komt alles wat de app naar je telefoon stuurt, ook als je meldingen uit hebt staan.' }))];
+  }
+  // Korte oproep bovenaan in de app zolang pushmeldingen nog uit staan
+  function blokPushOproep() {
+    if (!isTeamlid() || !alsApp() || lees('r1-push') || !('Notification' in window) || Notification.permission === 'denied') return null;
+    return h('a', { class: 'kaart rij oproep', href: '#/berichten' }, h('span', { class: 'groei' }, h('b', { text: '🔔 Zet pushmeldingen aan' }),
+      h('span', { class: 'sub', text: 'Krijg een seintje bij nieuwe blakers, indieningen en beoordelingen' })), h('span', { text: '→' }));
   }
 
   // ---------- Mijn instellingen ----------
