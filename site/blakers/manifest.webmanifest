@@ -1,0 +1,30 @@
+{
+  "name": "Ruinen 1 Blakers",
+  "short_name": "Blakers",
+  "description": "Blakers van VV Ruinen 1: stand, inlossen met foto, regels",
+  "lang": "nl",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#26314F",
+  "theme_color": "#26314F",
+  "icons": [
+    {
+      "src": "icons/blakers-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/blakers-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/blakers-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/blakers/"
+}

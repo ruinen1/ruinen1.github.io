@@ -4,6 +4,8 @@
 // Alleen aan te roepen met het ophaalgeheim. Het GitHub-token staat als geheim GITHUB_TOKEN in Supabase.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { BERICHT, OVERZICHT, DELEN } from './deel.ts';
+import * as D from './deel.ts';
+import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const REPO = 'ruinen1/ruinen1.github.io';
@@ -19,6 +21,31 @@ async function gh(pad: string, methode = 'GET', body?: unknown) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`GitHub ${methode} ${pad}: ${r.status} ${j?.message ?? ''}`);
   return j;
+}
+
+// Blakers-icoon: het clubicoon met een amber achtergrond en een bierpul rechtsonder
+async function blakerIcoon(png: Uint8Array) {
+  const img = await Image.decode(png) as Image;
+  const AMBER = Image.rgbaToColor(232, 180, 0, 255), NAVY = Image.rgbaToColor(38, 49, 79, 255), WIT = Image.rgbaToColor(255, 255, 255, 255);
+  const BIER = Image.rgbaToColor(255, 196, 30, 255), SCHUIM = Image.rgbaToColor(255, 236, 170, 255);
+  for (let y = 1; y <= 512; y++) for (let x = 1; x <= 512; x++) {
+    if (y > 478) continue;
+    const [r, g, b] = Image.colorToRGBA(img.getPixelAt(x, y));
+    if (Math.abs(r - 38) < 22 && Math.abs(g - 49) < 22 && Math.abs(b - 79) < 26 && Math.hypot(x - 256, y - 232) > 205) img.setPixelAt(x, y, AMBER);
+  }
+  const vlak = (x0: number, y0: number, x1: number, y1: number, r: number, kleur: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dx = Math.max(x0 + r - x, 0, x - (x1 - r)), dy = Math.max(y0 + r - y, 0, y - (y1 - r));
+      if (dx * dx + dy * dy <= r * r) img.setPixelAt(x, y, kleur);
+    }
+  };
+  const ox = 330, oy = 300;
+  vlak(ox - 8, oy - 8, ox + 176, oy + 186, 40, NAVY);
+  vlak(ox + 108, oy + 70, ox + 150, oy + 140, 18, WIT); vlak(ox + 117, oy + 79, ox + 141, oy + 131, 10, NAVY);   // oor
+  vlak(ox + 18, oy + 40, ox + 112, oy + 165, 14, WIT); vlak(ox + 25, oy + 47, ox + 105, oy + 158, 9, BIER);     // glas
+  for (const k of [46, 68, 90]) vlak(ox + k - 2, oy + 75, ox + k + 2, oy + 150, 2, SCHUIM);
+  for (const [cx, cy, r] of [[36, 37, 24], [68, 32, 24], [98, 39, 22]]) img.drawCircle(ox + cx, oy + cy, r, WIT);
+  return img;
 }
 
 Deno.serve(async (req) => {
@@ -42,12 +69,32 @@ Deno.serve(async (req) => {
       }
       bestanden.push([pad, tekst]);
     }
+    // Iconen die hier worden gemaakt (afbeeldingen kunnen niet als tekst mee): [pad, grootte, maskable]
+    const gemaakt: [string, Uint8Array][] = [];
+    const GEMAAKT = ((D as Record<string, unknown>).GEMAAKT ?? []) as [string, number, boolean][];
+    if (GEMAAKT.length) {
+      const r = await fetch(`https://raw.githubusercontent.com/${REPO}/main/site/icons/icon-512.png`);
+      if (!r.ok) throw new Error('Basisicoon niet gevonden');
+      const basis = await blakerIcoon(new Uint8Array(await r.arrayBuffer()));
+      for (const [pad, grootte, maskable] of GEMAAKT) {
+        let img = basis.clone();
+        if (maskable) { const m = new Image(512, 512).fill(Image.rgbaToColor(232, 180, 0, 255)); m.composite(img.resize(410, 410), 51, 51); img = m; }
+        if (grootte !== 512) img = img.resize(grootte, grootte);
+        gemaakt.push([pad, await img.encode(9)]);
+      }
+    }
     // 3. Eén commit
     const ref = await gh('/git/ref/heads/main');
     const basis = await gh(`/git/commits/${ref.object.sha}`);
     const tree = [];
     for (const [pad, inhoud] of bestanden) {
-      const blob = await gh('/git/blobs', 'POST', { content: inhoud, encoding: 'utf-8' });
+      // Afbeeldingen komen als base64 binnen
+      const blob = await gh('/git/blobs', 'POST', { content: inhoud, encoding: /\.(png|jpg|webp|ico)$/.test(pad) ? 'base64' : 'utf-8' });
+      tree.push({ path: pad, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+    for (const [pad, bytes] of gemaakt) {
+      let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+      const blob = await gh('/git/blobs', 'POST', { content: btoa(bin), encoding: 'base64' });
       tree.push({ path: pad, mode: '100644', type: 'blob', sha: blob.sha });
     }
     const boom = await gh('/git/trees', 'POST', { base_tree: basis.tree.sha, tree });

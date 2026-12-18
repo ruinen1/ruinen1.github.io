@@ -88,6 +88,7 @@ async function ronde() {
   const { data: ws } = await db.from('wedstrijden').select('*').eq('status', 'gepland')
     .gte('aftrap', nu.toISOString()).lte('aftrap', new Date(nu.getTime() + 4 * 864e5).toISOString());
   const verslag: string[] = [];
+  if (uur >= 4 && await eersteKeer(`opruimen:${vandaag}`)) verslag.push(`foto's opgeruimd: ${await opruimen()}`);
   for (const w of ws ?? []) {
     const aftrap = new Date(w.aftrap);
     const datum = lokaleDatum(aftrap);
@@ -152,6 +153,34 @@ async function mededeling(id: string) {
   return stuur(null, 'mededeling', { titel: '📌 Mededeling', tekst: m.tekst, url: SITE + '#/', tag: `mededeling-${id}` });
 }
 
+// Blakers: nieuwe indiening -> commissie; beoordeling -> de speler zelf
+const BLAKERS = SITE + 'blakers/';
+async function indiening(id: string) {
+  const { data: i } = await db.from('blaker_indieningen').select('*, blakers(reden), spelers(naam)').eq('id', id).maybeSingle();
+  if (!i || i.status !== 'ingediend' || !await eersteKeer(`indiening:${id}`)) return 0;
+  const { data: c } = await db.from('profielen').select('id').eq('status', 'actief').or('rol.eq.beheerder,blakercommissie.eq.true');
+  const ontvangers = (c ?? []).map((p) => p.id).filter((x) => x !== i.door);
+  return stuur(ontvangers, 'blakers', { titel: '📸 Blaker ingediend', tekst: `${i.spelers?.naam ?? 'Iemand'} wil een blaker inlossen: ${i.blakers?.reden ?? ''}`.trim(), url: BLAKERS + '#/beoordelen', tag: `indiening-${id}` });
+}
+async function beoordeeld(id: string) {
+  const { data: i } = await db.from('blaker_indieningen').select('*, blakers(reden)').eq('id', id).maybeSingle();
+  if (!i || i.status === 'ingediend' || !await eersteKeer(`beoordeeld:${id}`)) return 0;
+  const goed = i.status === 'goedgekeurd';
+  return stuur(await profielenVan([i.speler_id]), 'blakers', {
+    titel: goed ? '✅ Blaker ingelost' : '❌ Indiening afgekeurd',
+    tekst: goed ? `Goedgekeurd: ${i.blakers?.reden ?? 'je blaker'} is ingelost. Proost!` : `${i.blakers?.reden ?? 'Je blaker'}: ${i.reden ?? 'afgekeurd'}. Je kunt opnieuw indienen.`,
+    url: BLAKERS + '#/indienen', tag: `beoordeeld-${id}` });
+}
+// Foto's van beoordeelde indieningen na 60 dagen weghalen (zuinig met opslag)
+async function opruimen() {
+  const grens = new Date(Date.now() - 60 * 864e5).toISOString();
+  const { data } = await db.from('blaker_indieningen').select('id,foto_pad').neq('status', 'ingediend').not('foto_pad', 'is', null).lt('beoordeeld_op', grens).limit(200);
+  if (!data?.length) return 0;
+  await db.storage.from('bewijzen').remove(data.map((x) => x.foto_pad));
+  await db.from('blaker_indieningen').update({ foto_pad: null }).in('id', data.map((x) => x.id));
+  return data.length;
+}
+
 async function training(id: string) {
   const { data: t } = await db.from('trainingen').select('*').eq('id', id).maybeSingle();
   if (!t || new Date(t.begin) < new Date()) return 0;
@@ -190,6 +219,8 @@ Deno.serve(async (req) => {
     if (body.actie === 'ronde') return antwoord({ ok: true, verslag: await ronde() });
     if (body.actie === 'training' && body.id) return antwoord({ ok: true, verstuurd: await training(body.id) });
     if (body.actie === 'wedstrijd' && body.id) return antwoord({ ok: true, verstuurd: await wedstrijd(body.id) });
+    if (body.actie === 'indiening' && body.id) return antwoord({ ok: true, verstuurd: await indiening(body.id) });
+    if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
     if (body.actie === 'sleutel') { await sleutels(); return antwoord({ ok: true }); }

@@ -34,6 +34,9 @@
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', pad); s.append(p);
     return s;
   };
+  // Blakers-omgeving (blakers/index.html): zelfde app, alleen de blakers-onderdelen
+  const BLAKERMODUS = document.documentElement.dataset.omgeving === 'blakers';
+  const BASIS = document.documentElement.dataset.basis || '';
   const ICOON = {
     team: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
     programma: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',
@@ -41,6 +44,8 @@
     stats: 'M5 20V10M12 20V4M19 20v-7',
     meer: 'M5 12h.01M12 12h.01M19 12h.01',
     beheer: 'M12 8a4 4 0 1 0 0 .01M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
+    camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+    vink: 'M5 12l4 4L19 6',
     regelaar: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4',
     slot: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3',
     deel: 'M12 3v12M7 8l5-5 5 5M5 14v6h14v-6', bel: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
@@ -176,6 +181,7 @@
   const isTeamlid = () => st.profiel?.status === 'actief';
   const isBeheerder = () => isTeamlid() && st.profiel?.rol === 'beheerder';
   // Staf = beheerder of trainer/aanvoerder: mag trainingen, uitslagen, opstellingen en het kratje bijwerken
+  const isCommissie = () => isTeamlid() && (st.profiel?.rol === 'beheerder' || !!st.profiel?.blakercommissie);
   const isStaf = () => isTeamlid() && ['beheerder', 'trainer'].includes(st.profiel?.rol);
 
   async function laadGebruiker() {
@@ -191,7 +197,7 @@
       st.instellingen = Object.fromEntries(rijen.map((r) => [r.sleutel, r.waarde]));
       st.onderdelen = st.instellingen.onderdelen || {};
       st.spelers = await vraag(sb.from('spelers').select('*').order('naam'));
-      await Promise.all([laadTaken(), laadBerichten()]);
+      await Promise.all([laadTeBeoordelen().then(laadTaken), laadBerichten()]);
     } else {
       st.instellingen = {}; st.onderdelen = {}; st.spelers = [];
     }
@@ -200,6 +206,11 @@
   async function laadTaken() {
     st.taken = isStaf() ? await vraag(sb.rpc('beheer_taken')).catch(() => []) : [];
     st.taken = Array.isArray(st.taken) ? st.taken : [];
+    if (st.teBeoordelen && isStaf()) st.taken.unshift({ prio: 1, soort: 'blakers', titel: `${st.teBeoordelen} blaker-indiening(en) beoordelen`, sub: 'met foto', link: 'blakers/#/beoordelen' });
+  }
+  async function laadTeBeoordelen() {
+    st.teBeoordelen = isCommissie() ? (await vraag(sb.from('blaker_indieningen').select('id,foto_pad').eq('status', 'ingediend')).catch(() => [])) : [];
+    st.teBeoordelen = new Set(st.teBeoordelen.map((x) => x.foto_pad || x.id)).size;   // één foto = één indiening
   }
   async function laadBerichten() {
     st.berichten = await vraag(sb.from('berichten').select('*').order('op', { ascending: false }).limit(40)).catch(() => []);
@@ -274,7 +285,7 @@
   function zetLogos(clubs) {
     for (const c of clubs || []) if (c.logo_pad) LOGOS[c.naam] = `${C.supabaseUrl}/storage/v1/object/public/logos/${encodeURIComponent(c.logo_pad)}`;
   }
-  const logoVan = (naam) => LOGOS[naam] || (naam === ONS ? 'icons/logo-96.png' : null);
+  const logoVan = (naam) => LOGOS[naam] || (naam === ONS ? BASIS + 'icons/logo-96.png' : null);
   function embleem(naam, wij) {
     const url = logoVan(naam);
     const vak = h('div', { class: 'embleem' + (url ? ' metlogo' : wij ? ' wij' : ''), 'aria-hidden': 'true' });
@@ -300,13 +311,24 @@
       const n = ongelezen();
       rechts.push(h('a', { class: 'kopknop', href: '#/berichten', 'aria-label': n ? `Meldingen, ${n} nieuw` : 'Meldingen', title: 'Meldingen' }, svg(ICOON.bel), n ? h('span', { class: 'teller', text: n > 9 ? '9+' : n }) : null));
     }
-    if (isStaf()) {
+    if (isStaf() && !BLAKERMODUS) {
       const n = (st.taken || []).length;
       rechts.push(h('a', { class: 'kopknop', href: '#/beheer', 'aria-label': n ? `Beheer, ${n} taken` : 'Beheer', title: 'Beheer' }, svg(ICOON.regelaar), n ? h('span', { class: 'teller', text: n > 9 ? '9+' : n }) : null));
     }
     $('#kop-rechts').replaceChildren(...rechts);
   }
   function tekenTabbalk(route) {
+    if (BLAKERMODUS) {
+      const items = isTeamlid() ? [['#/', 'Stand', ICOON.stand], ['#/indienen', 'Indienen', ICOON.camera], ['#/statuten', 'Regels', ICOON.programma]] : [['#/', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]];
+      if (isCommissie()) items.push(['#/beoordelen', 'Beoordelen', ICOON.vink, st.teBeoordelen]);
+      if (isTeamlid()) items.push(['#/meer', 'Meer', ICOON.meer]);
+      const nav = $('#tabbalk'); nav.replaceChildren();
+      for (const [href, label, icoon, n] of items) {
+        const actief = href === '#/' ? route === '' : route.startsWith(href.slice(2));
+        nav.append(h('a', { href, 'aria-current': actief ? 'page' : null, class: 'tabmetteller' }, svg(icoon), label, n ? h('span', { class: 'teller', text: n }) : null));
+      }
+      return;
+    }
     const items = [['#/', 'Team', ICOON.team], ['#/programma', 'Programma', ICOON.programma]];
     if (isTeamlid()) items.push(['#/statistieken', 'Statistieken', ICOON.stats], ['#/meer', 'Meer', ICOON.meer]);
     else items.push(['#/stand', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]);
@@ -1071,6 +1093,7 @@
     if (o.blakers) links.push(['#/blakers', 'Blakers', 'Openstaand en archief']);
     if (o.verjaardagen) links.push(['#/verjaardagen', 'Verjaardagen', 'Wie is er binnenkort jarig']);
     links.push(['#/berichten', 'Meldingen', 'Alles wat de app je stuurde']);
+    if (o.blakers) links.splice(0, 0, ['blakers/', '🍺 Blakers-omgeving', 'Stand, inlossen met foto, regels · eigen app-icoon']);
     const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }));
     const open = [!alsApp() && 'app', !lees('r1-push') && 'meldingen', o.agenda !== false && !lees('r1-agenda') && 'agenda'].filter(Boolean);
     return [
@@ -1082,7 +1105,7 @@
   // ---------- Pushmeldingen ----------
   const SOORTEN_MELDING = [['kratje', 'Kratje bier en hapjes (avond ervoor, als jij aan de beurt bent)'], ['aanmelden', 'Herinnering aanmelden (twee dagen voor een wedstrijd)'],
     ['training', 'Training afgelast of verplaatst'], ['wedstrijd', 'Wedstrijd afgelast of andere aftrap'], ['mededeling', 'Nieuwe mededeling op het prikbord'],
-    ['beheer', 'Takenlijst beheer (dagelijks om 19 uur, alleen als er iets te doen is)']];
+    ['beheer', 'Takenlijst beheer (dagelijks om 19 uur, alleen als er iets te doen is)'], ['blakers', 'Blakers: indiening beoordeeld (en voor de commissie: nieuwe indiening)']];
   const naarBytes = (b64) => { const p = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); };
   const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   async function blokMeldingen() {
@@ -1118,7 +1141,7 @@
     };
     bewaar('r1-push', '1');
     return kaart({}, kop, h('p', { class: 'status-goed', text: '✅ Meldingen staan aan op dit apparaat' }),
-      SOORTEN_MELDING.filter(([k]) => k !== 'beheer' || isStaf()).map(([k, label]) => h('div', { class: 'rij' }, h('span', { class: 'groei klein-tekst', text: label }),
+      SOORTEN_MELDING.filter(([k]) => (k !== 'beheer' || isStaf()) && (!BLAKERMODUS || ['blakers', 'mededeling'].includes(k))).map(([k, label]) => h('div', { class: 'rij' }, h('span', { class: 'groei klein-tekst', text: label }),
         h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(rij.soorten.includes(k)), 'aria-label': label, onclick: () => zet(k) }, h('span')))),
       h('div', { class: 'knoppen' },
         h('button', { class: 'knop stil klein-knop', text: 'Stuur testmelding', onclick: async () => {
@@ -1174,13 +1197,32 @@
 
   // ---------- Pagina: Inloggen ----------
   let inlogEmail = '';
+  const inlogManier = () => (lees('r1-inlog') === 'wachtwoord' ? 'wachtwoord' : 'code');
   function paginaInloggen() {
     if (isTeamlid()) { location.hash = '#/'; return []; }
     const blokken = [h('h2', { class: 'titel', text: 'Inloggen voor teamleden' }),
-      h('p', { class: 'klein', text: 'Geen wachtwoord nodig. Je krijgt een e-mail met een code en een inloglink.' })];
+      h('div', { class: 'keuze', role: 'group', 'aria-label': 'Manier van inloggen' },
+        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(inlogManier() === 'code'), text: 'Code per mail', onclick: () => { bewaar('r1-inlog', 'code'); toon(); } }),
+        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(inlogManier() === 'wachtwoord'), text: 'Wachtwoord', onclick: () => { bewaar('r1-inlog', 'wachtwoord'); inlogEmail = ''; toon(); } })),
+      h('p', { class: 'klein', text: inlogManier() === 'code' ? 'Je krijgt een e-mail met een code en een inloglink.' : 'Nog geen wachtwoord? Log één keer in met een code en stel het in bij Mijn instellingen.' })];
     if (st.sessie && !isTeamlid()) {
       blokken.push(kaart({}, h('p', { class: 'waarschuwing', text: 'Je bent ingelogd, maar je account is (nog) niet goedgekeurd. Vraag hieronder toegang aan of neem contact op met een beheerder.' }),
         h('button', { class: 'knop stil', text: 'Uitloggen', onclick: uitloggen })));
+    } else if (inlogManier() === 'wachtwoord') {
+      const email = h('input', { type: 'email', autocomplete: 'username', required: true, id: 'email', placeholder: 'naam@voorbeeld.nl' });
+      const ww = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'wachtwoord', maxlength: 72 });
+      blokken.push(kaart({}, h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        const knop = e.target.querySelector('button'); knop.disabled = true;
+        const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: ww.value });
+        knop.disabled = false;
+        if (error) {
+          melding(error.status === 429 || /rate limit|too many/i.test(error.message) ? 'Te vaak geprobeerd. Wacht even, of log in met een code.' : 'E-mailadres of wachtwoord klopt niet. Wachtwoord vergeten? Kies "Code per mail".');
+          return;
+        }
+        location.hash = '#/'; await start();
+      } }, h('label', { class: 'veld', for: 'email' }, 'E-mailadres', email), h('label', { class: 'veld', for: 'wachtwoord' }, 'Wachtwoord', ww),
+        h('button', { class: 'knop', type: 'submit', text: 'Inloggen' }))));
     } else if (!inlogEmail) {
       const email = h('input', { type: 'email', autocomplete: 'email', required: true, id: 'email', placeholder: 'naam@voorbeeld.nl' });
       blokken.push(kaart({}, h('form', { class: 'kaart', style: null, onsubmit: async (e) => {
@@ -1233,7 +1275,8 @@
     const regels = await vraag(sb.from('statuten').select('*').eq('gearchiveerd', false).order('volgorde'));
     return [kaart({}, kaartKop('Statuten', st.instellingen.blaker_waarde || ''),
       regels.length ? regels.map((r, i) => h('div', { class: 'rij' }, h('span', { class: 'nr', text: i + 1 }), h('span', { class: 'groei', text: r.tekst }), h('span', { class: 'cijfer', text: r.prijs }))) : h('p', { class: 'leeg', text: 'Nog geen regels.' }),
-      isBeheerder() ? h('a', { href: '#/beheer/regels', class: 'klein', text: 'Regels aanpassen →' }) : null)];
+      st.instellingen.blakers_commissie_tekst ? h('p', { class: 'klein', text: st.instellingen.blakers_commissie_tekst }) : null,
+      isBeheerder() ? h('a', { href: BLAKERMODUS ? '../#/beheer/regels' : '#/beheer/regels', class: 'klein', text: 'Regels aanpassen →' }) : null)];
   }
   const BLAKER_KLEUR = { open: '', ingelost: ' groen', vervallen: ' grijs' };
   const BLAKER_VOLGENDE = { open: 'ingelost', ingelost: 'vervallen', vervallen: 'open' };
@@ -1242,8 +1285,11 @@
     const [blakers, regels] = await Promise.all([vraag(sb.from('blakers').select('*').order('datum', { ascending: false })), vraag(sb.from('statuten').select('*').eq('gearchiveerd', false).order('volgorde'))]);
     const open = blakers.filter((b) => b.status === 'open');
     const perSpeler = {}; open.forEach((b) => { perSpeler[b.speler_id] = (perSpeler[b.speler_id] || 0) + Number(b.prijs); });
-    const blokken = [kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
-      Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' }))];
+    const mijnOpen = open.filter((b) => b.speler_id === st.profiel?.speler_id).length;
+    const blokken = [];
+    if (BLAKERMODUS && mijnOpen) blokken.push(h('a', { class: 'knop', href: '#/indienen', text: `📸 ${mijnOpen} blaker${mijnOpen > 1 ? 's' : ''} inlossen met een foto` }));
+    blokken.push(kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
+      Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' })));
     // Klassement: wie kreeg er dit seizoen de meeste (vervallen telt niet mee)
     const telt = {}; blakers.filter((b) => b.status !== 'vervallen').forEach((b) => { telt[b.speler_id] = (telt[b.speler_id] || 0) + 1; });
     const rang = Object.entries(telt).sort((a, b) => b[1] - a[1] || spelerNaam(a[0]).localeCompare(spelerNaam(b[0])));
@@ -1251,11 +1297,11 @@
       rang.slice(0, 10).map(([id, n], i) => h('div', { class: 'rij' + (id === st.profiel?.speler_id ? ' ik' : '') }, h('span', { class: 'nr', text: i === 0 ? '🍺' : i + 1 }), h('b', { class: 'groei', text: spelerNaam(id) }), h('span', { class: 'cijfer', text: `${n}×` })))));
     blokken.push(kaart({}, kaartKop('Alle blakers'), blakers.length ? blakers.map((b) => h('div', { class: 'rij' },
       h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}` })),
-      isBeheerder() ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
+      isCommissie() ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
         onclick: async () => { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`); toon(); } })
         : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }))) : h('p', { class: 'leeg', text: 'Nog geen blakers.' })),
-      isBeheerder() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open.' }) : null);
-    if (isBeheerder() && regels.length) {
+      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open.' }) : null);
+    if (isCommissie() && regels.length) {
       const speler = h('select', { id: 'bl-speler' }, st.spelers.filter((s) => s.actief).map((s) => h('option', { value: s.id, text: s.naam })));
       const regel = h('select', { id: 'bl-regel' }, regels.map((r) => h('option', { value: r.id, text: `${r.tekst} (${r.prijs})` })));
       const toel = h('input', { type: 'text', id: 'bl-toel', maxlength: 200 });
@@ -1668,13 +1714,17 @@
         rolKeuze.addEventListener('change', async () => { try { await vraag(sb.from('profielen').update({ rol: rolKeuze.value }).eq('id', p.id)); melding('Rol gewijzigd'); } catch (e) { melding(e.message); } toon(); });
         const actief = p.status === 'actief';
         const kop = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: p.email }),
-            h('span', { class: 'sub', text: [ROLNAAM[p.rol] || p.rol, p.speler_id ? spelerNaam(p.speler_id) : null].filter(Boolean).join(' · ') })),
+            h('span', { class: 'sub', text: [ROLNAAM[p.rol] || p.rol, p.blakercommissie ? 'blakercommissie' : null, p.speler_id ? spelerNaam(p.speler_id) : null].filter(Boolean).join(' · ') })),
           p.eigenaar ? h('span', { class: 'etiket goud', text: 'Eigenaar' }) : null,
           !actief ? h('span', { class: 'etiket rood', text: 'geen toegang' }) : null,
           icoonKnop(ICOON.potlood, `Account ${p.email} bewerken`, () => { open.account = open.account === p.id ? null : p.id; toon(); }));
         if (open.account !== p.id) return kop;
         return h('div', { class: 'kaart bewerk', style: null }, kop,
           h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Speler', koppel), h('label', { class: 'veld' }, 'Rol', rolKeuze)),
+          p.rol !== 'beheerder' ? h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Blakercommissie' }), h('span', { class: 'sub', text: 'mag blakers geven en indieningen beoordelen' })),
+            h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(!!p.blakercommissie), 'aria-label': `Blakercommissie voor ${p.email}`, onclick: async () => {
+              try { await vraag(sb.from('profielen').update({ blakercommissie: !p.blakercommissie }).eq('id', p.id)); melding(p.blakercommissie ? 'Niet meer in de blakercommissie' : 'Toegevoegd aan de blakercommissie'); toon(); } catch (e) { melding(e.message); }
+            } }, h('span'))) : null,
           h('div', { class: 'knoppen' },
             actief && p.id !== st.profiel.id && !beschermd ? h('button', { class: 'knop gevaar', text: 'Toegang intrekken', onclick: async () => {
               if (await beheer({ actie: 'intrekken', id: p.id })) { melding(`Toegang van ${p.email} ingetrokken`, async () => { if (!await beheer({ actie: 'uitnodigen', email: p.email, rol: p.rol })) throw new Error('Terugzetten lukte niet'); }); toon(); } } }) : null,
@@ -1824,9 +1874,10 @@
       h('p', { class: 'klein uitleg', text: 'Meldingen en de app gelden per telefoon of computer. Agenda, verjaardag en account gelden overal.' }),
       kaart({}, kaartKop('App op dit apparaat'), status(alsApp(), alsApp() ? 'Geïnstalleerd' : 'Nog niet op je beginscherm'), alsApp() ? null : h('a', { class: 'knop rand', href: '#/app', text: 'Hoe installeer ik de app?' })),
       await blokMeldingen(),
+      blokWachtwoord(),
     ];
-    if (o.agenda !== false) blokken.push(await blokAgenda());
-    if (o.verjaardagen && ik) {
+    if (o.agenda !== false && !BLAKERMODUS) blokken.push(await blokAgenda());
+    if (o.verjaardagen && ik && !BLAKERMODUS) {
       const [kiezer, waarde] = verjaardagKiezer(ik, 'mijn-vj');
       blokken.push(kaart({}, kaartKop('Mijn verjaardag'), status(!!ik.verjaardag_dag, ik.verjaardag_dag ? verjaardagTekst(ik) : 'Nog niet ingevuld'),
         h('span', { class: 'veld' }, 'Alleen dag en maand'), kiezer,
@@ -2183,6 +2234,178 @@
     } catch (e) { melding(e.message); }
   }
 
+  // ---------- Blakers: inlossen met een foto ----------
+  // De foto wordt op de telefoon verkleind (max. 1280 px, JPEG) en opnieuw opgeslagen: zo is hij ca. 150–250 kB
+  // en gaan locatie- en andere gegevens (EXIF) eruit.
+  async function maakBewijsfoto(bestand) {
+    if (!/^image\//.test(bestand.type || 'image/')) throw new Error('Kies een foto');
+    if (bestand.size > 30e6) throw new Error('Deze foto is te groot');
+    let bron;
+    try { bron = await createImageBitmap(bestand, { imageOrientation: 'from-image' }); }
+    catch { throw new Error('Deze foto kan niet worden gelezen. Probeer een andere (JPG of PNG).'); }
+    for (const [max, q] of [[1280, 0.72], [1080, 0.62], [900, 0.55], [720, 0.5]]) {
+      const f = Math.min(1, max / Math.max(bron.width, bron.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bron.width * f); c.height = Math.round(bron.height * f);
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bron, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', q));
+      if (blob && blob.size <= 350e3) return blob;
+    }
+    throw new Error('De foto kon niet klein genoeg worden gemaakt');
+  }
+  const KORT = (iso) => new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' });
+  async function paginaIndienen() {
+    if (!isTeamlid()) return paginaInloggen();
+    const mijn = st.profiel.speler_id;
+    if (!mijn) return kaart({}, kaartKop('Indienen'), h('p', { class: 'klein', text: 'Je account is nog niet aan je spelersnaam gekoppeld. Vraag een beheerder om dat te doen.' }));
+    const [blakers, indieningen] = await Promise.all([
+      vraag(sb.from('blakers').select('*').eq('speler_id', mijn).order('datum')),
+      vraag(sb.from('blaker_indieningen').select('*').eq('speler_id', mijn).order('ingediend_op', { ascending: false }).limit(30)),
+    ]);
+    const wacht = new Set(indieningen.filter((i) => i.status === 'ingediend').map((i) => i.blaker_id));
+    const open = blakers.filter((b) => b.status === 'open' && !wacht.has(b.id));
+    const ingediend = indieningen.filter((i) => i.status === 'ingediend');
+    const blokken = [];
+    if (open.length) {
+      const vinkjes = open.map((b) => h('input', { type: 'checkbox', value: b.id, id: 'ib-' + b.id, checked: open.length === 1 }));
+      const foto = h('input', { type: 'file', accept: 'image/*', id: 'ib-foto', class: 'sr' });
+      const voorbeeld = h('div', { class: 'fotovak' }, h('span', { class: 'klein', text: 'Nog geen foto gekozen' }));
+      const opm = h('input', { type: 'text', id: 'ib-opm', maxlength: 200, placeholder: 'bijv. dienblad bier na de wedstrijd' });
+      let klaar = null;
+      foto.addEventListener('change', async () => {
+        if (!foto.files[0]) return;
+        voorbeeld.replaceChildren(h('span', { class: 'klein', text: 'Foto verkleinen…' }));
+        try {
+          klaar = await maakBewijsfoto(foto.files[0]);
+          const img = h('img', { src: URL.createObjectURL(klaar), alt: 'Gekozen foto' });
+          voorbeeld.replaceChildren(img, h('span', { class: 'klein', text: `${Math.round(klaar.size / 1024)} kB` }));
+        } catch (e) { klaar = null; voorbeeld.replaceChildren(h('span', { class: 'klein let-op', text: e.message })); }
+      });
+      blokken.push(kaart({}, kaartKop('Blaker inlossen', `${open.length} open`),
+        h('p', { class: 'klein', text: 'Vink aan welke blaker(s) je inlost, maak een foto als bewijs (bijvoorbeeld het dienblad met bier) en dien in. De blakercommissie keurt het goed.' }),
+        open.map((b, k) => h('label', { class: 'vinkje', for: 'ib-' + b.id }, vinkjes[k], h('span', { class: 'groei' }, h('b', { text: b.reden }), h('span', { class: 'sub', text: `${KORT(b.datum)} · ${b.prijs} blaker${Number(b.prijs) === 1 ? '' : 's'}` })))),
+        h('label', { class: 'knop rand fotoknop', for: 'ib-foto' }, svg(ICOON.camera), ' Foto maken of kiezen'), foto, voorbeeld,
+        h('label', { class: 'veld', for: 'ib-opm' }, 'Opmerking (optioneel)', opm),
+        h('button', { class: 'knop', text: 'Indienen', onclick: async (e) => {
+          const ids = vinkjes.filter((v) => v.checked).map((v) => v.value);
+          if (!ids.length) { melding('Vink aan welke blaker je inlost'); return; }
+          if (!klaar) { melding('Maak of kies eerst een foto'); return; }
+          e.target.disabled = true;
+          const pad = `${st.profiel.id}/${crypto.randomUUID()}.jpg`;
+          try {
+            const { error } = await sb.storage.from('bewijzen').upload(pad, klaar, { contentType: 'image/jpeg', upsert: false });
+            if (error) throw new Error(nlFout(error.message));
+            try {
+              await vraag(sb.from('blaker_indieningen').insert(ids.map((id) => ({ blaker_id: id, speler_id: mijn, foto_pad: pad, opmerking: opm.value.trim() || null }))));
+            } catch (err) { await sb.storage.from('bewijzen').remove([pad]); throw err; }
+            melding('Ingediend! De blakercommissie krijgt een seintje.'); toon();
+          } catch (err) { melding(err.message); e.target.disabled = false; }
+        } })));
+    } else if (!ingediend.length) {
+      blokken.push(kaart({}, kaartKop('Blaker inlossen'), h('p', { class: 'status-goed', text: '✅ Je hebt geen openstaande blakers. Netjes!' })));
+    }
+    if (ingediend.length) {
+      blokken.push(kaart({}, kaartKop('Wacht op beoordeling', `${ingediend.length}`), ingediend.map((i) => h('div', { class: 'rij' },
+        h('span', { class: 'groei' }, h('b', { text: blakers.find((b) => b.id === i.blaker_id)?.reden || 'Blaker' }), h('span', { class: 'sub', text: `ingediend ${KORT(i.ingediend_op)}` })),
+        h('button', { class: 'knop stil klein-knop', text: 'Intrekken', onclick: async () => {
+          try {
+            await vraag(sb.from('blaker_indieningen').delete().eq('id', i.id));
+            if (!ingediend.some((x) => x.id !== i.id && x.foto_pad === i.foto_pad) && i.foto_pad) await sb.storage.from('bewijzen').remove([i.foto_pad]);
+            melding('Ingetrokken'); toon();
+          } catch (e) { melding(e.message); }
+        } })))));
+    }
+    const klaarLijst = indieningen.filter((i) => i.status !== 'ingediend').slice(0, 10);
+    if (klaarLijst.length) {
+      blokken.push(kaart({}, kaartKop('Eerder ingediend'), klaarLijst.map((i) => h('div', { class: 'rij' },
+        h('span', { class: 'groei' }, h('b', { text: blakers.find((b) => b.id === i.blaker_id)?.reden || 'Blaker' }),
+          h('span', { class: 'sub', text: `${KORT(i.ingediend_op)}${i.reden ? ' · ' + i.reden : ''}` })),
+        h('span', { class: 'etiket' + (i.status === 'goedgekeurd' ? ' groen' : ' rood'), text: i.status })))));
+    }
+    return blokken;
+  }
+
+  async function paginaBeoordelen() {
+    if (!isCommissie()) return paginaInloggen();
+    const [lijst, blakers] = await Promise.all([
+      vraag(sb.from('blaker_indieningen').select('*').order('ingediend_op').limit(200)),
+      vraag(sb.from('blakers').select('id,reden,prijs')),
+    ]);
+    const reden = (id) => blakers.find((b) => b.id === id)?.reden || 'Blaker';
+    const open = lijst.filter((i) => i.status === 'ingediend');
+    // Eén foto kan meerdere blakers inlossen: per foto groeperen
+    const groepen = [];
+    for (const i of open) { const g = groepen.find((x) => x.pad === i.foto_pad && x.speler === i.speler_id); if (g) g.items.push(i); else groepen.push({ pad: i.foto_pad, speler: i.speler_id, items: [i] }); }
+    const urls = {};
+    const paden = groepen.map((g) => g.pad).filter(Boolean);
+    if (paden.length) {
+      const { data } = await sb.storage.from('bewijzen').createSignedUrls(paden, 900);
+      (data || []).forEach((d) => { if (d.signedUrl) urls[d.path] = d.signedUrl; });
+    }
+    const beoordeel = async (g, goed, tekst) => {
+      try {
+        for (const i of g.items) await vraag(sb.rpc('beoordeel_indiening', { p_id: i.id, p_goed: goed, p_reden: tekst || null }));
+        await laadTeBeoordelen(); melding(goed ? 'Goedgekeurd: blaker(s) ingelost 🍺' : 'Afgekeurd'); toon();
+      } catch (e) { melding(e.message); }
+    };
+    const blokken = [];
+    if (!groepen.length) blokken.push(kaart({}, kaartKop('Beoordelen'), h('p', { class: 'status-goed', text: '✅ Niets te beoordelen.' })));
+    for (const g of groepen) {
+      const redenVeld = h('input', { type: 'text', maxlength: 200, placeholder: 'Waarom afgekeurd? (verplicht)', 'aria-label': 'Reden van afkeuren' });
+      const afkeur = h('div', { class: 'afkeuren', hidden: true }, redenVeld,
+        h('button', { class: 'knop gevaar', text: 'Afkeuren', onclick: () => { if (!redenVeld.value.trim()) { melding('Geef een reden'); return; } beoordeel(g, false, redenVeld.value.trim()); } }));
+      blokken.push(kaart({}, kaartKop(spelerNaam(g.speler), KORT(g.items[0].ingediend_op)),
+        g.pad && urls[g.pad] ? h('a', { class: 'fotovak groot', href: urls[g.pad], target: '_blank', rel: 'noopener' }, h('img', { src: urls[g.pad], alt: `Bewijsfoto van ${spelerNaam(g.speler)}` })) : h('p', { class: 'klein', text: 'Foto niet beschikbaar' }),
+        g.items.map((i) => h('p', { class: 'klein', text: '• ' + reden(i.blaker_id) })),
+        g.items[0].opmerking ? h('p', { text: `“${g.items[0].opmerking}”` }) : null,
+        h('div', { class: 'knoppen' },
+          h('button', { class: 'knop', text: g.items.length > 1 ? `Goedkeuren (${g.items.length})` : 'Goedkeuren', onclick: () => beoordeel(g, true) }),
+          h('button', { class: 'knop stil', text: 'Afkeuren…', onclick: () => { afkeur.hidden = false; redenVeld.focus(); } })),
+        afkeur));
+    }
+    const klaar = lijst.filter((i) => i.status !== 'ingediend').sort((a, b) => (b.beoordeeld_op || '').localeCompare(a.beoordeeld_op || '')).slice(0, 12);
+    if (klaar.length) blokken.push(kaart({}, kaartKop('Laatst beoordeeld'), klaar.map((i) => h('div', { class: 'rij' },
+      h('span', { class: 'groei' }, h('b', { text: spelerNaam(i.speler_id) }), h('span', { class: 'sub', text: `${reden(i.blaker_id)}${i.reden ? ' · ' + i.reden : ''}` })),
+      h('span', { class: 'etiket' + (i.status === 'goedgekeurd' ? ' groen' : ' rood'), text: i.status })))));
+    return blokken;
+  }
+
+  function paginaBlakerMeer() {
+    if (!isTeamlid()) return paginaInloggen();
+    const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), sub ? h('span', { class: 'sub', text: sub }) : null), h('span', { text: '→' }));
+    return [
+      kaart({}, [['#/instellingen', '⚙️ Mijn instellingen', 'Meldingen, wachtwoord, account'], ['#/berichten', 'Meldingen', 'Alles wat de app je stuurde'],
+        ...(alsApp() ? [] : [['#/app', 'Op je beginscherm', 'Blakers als eigen app']])].map(rij)),
+      kaart({}, rij(['../', '⚽ Naar de teamsite', 'Programma, stand, statistieken'])),
+    ];
+  }
+
+  // ---------- Wachtwoord (naast inloggen met een code) ----------
+  function blokWachtwoord() {
+    const heeft = !!st.sessie?.user?.user_metadata?.wachtwoord;
+    const w1 = h('input', { type: 'password', id: 'ww1', autocomplete: 'new-password', minlength: 10, maxlength: 72 });
+    const w2 = h('input', { type: 'password', id: 'ww2', autocomplete: 'new-password', minlength: 10, maxlength: 72 });
+    return kaart({}, kaartKop('Wachtwoord'),
+      h('p', { class: heeft ? 'status-goed' : 'status-let', text: heeft ? '✅ Ingesteld: je kunt ook met je wachtwoord inloggen' : 'Niet ingesteld: je logt in met een code per mail' }),
+      h('details', { class: 'uitklap' }, h('summary', { text: heeft ? 'Wachtwoord wijzigen' : 'Wachtwoord instellen' }),
+        h('form', { class: 'formulier', onsubmit: async (e) => {
+          e.preventDefault();
+          if (w1.value.length < 10) { melding('Gebruik minstens 10 tekens'); return; }
+          if (w1.value !== w2.value) { melding('De twee wachtwoorden zijn niet gelijk'); return; }
+          const { error } = await sb.auth.updateUser({ password: w1.value, data: { wachtwoord: true } });
+          if (error) {
+            const t = error.message || '';
+            melding(/reauth|recent/i.test(t) ? 'Log voor de zekerheid eerst opnieuw in met een code, en stel het wachtwoord daarna meteen in.'
+              : /same|different from the old/i.test(t) ? 'Kies een ander wachtwoord dan je huidige.'
+              : /weak|pwned|leaked|characters/i.test(t) ? 'Dit wachtwoord is te zwak of komt voor in gelekte lijsten. Kies een ander.' : nlFout(t));
+            return;
+          }
+          await laadGebruiker(); melding('Wachtwoord opgeslagen'); toon();
+        } },
+        h('label', { class: 'veld', for: 'ww1' }, 'Nieuw wachtwoord (minstens 10 tekens)', w1), h('label', { class: 'veld', for: 'ww2' }, 'Nog een keer', w2),
+        h('p', { class: 'klein', text: 'Tip: een zin van een paar woorden is sterk en makkelijk te onthouden. Wachtwoord vergeten? Log in met een code en stel een nieuw wachtwoord in.' }),
+        h('button', { class: 'knop', type: 'submit', text: 'Opslaan' }))));
+  }
+
   // ---------- Router ----------
   const ROUTES = [
     [/^$/, paginaTeam, 'Ruinen 1'], [/^programma$/, paginaProgramma, 'Programma'], [/^stand$/, paginaStand, 'Stand'],
@@ -2197,6 +2420,12 @@
     [/^beheer[/]wedstrijden$/, paginaWedstrijdenBeheer, 'Wedstrijden'], [/^beheer[/]status$/, paginaStatus, 'Systeemstatus'],
     [/^beheer[/]seizoen$/, paginaSeizoen, 'Nieuw seizoen'], [/^beheer[/]mededelingen$/, paginaMededelingen, 'Mededelingen'],
   ];
+  // In de blakers-omgeving: alleen deze pagina's (de rest gaat naar de teamsite)
+  const ROUTES_BLAKERS = [
+    [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^beoordelen$/, paginaBeoordelen, 'Beoordelen'],
+    [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
+    [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
+  ];
   let bezig = 0;
   async function toon() {
     const nr = ++bezig;
@@ -2209,10 +2438,11 @@
       route = pad; history.replaceState(null, '', '#/' + pad);
       if (w && antw) await verwerkAntwoord(w[1], antw);
     }
-    const gevonden = ROUTES.find(([re]) => re.test(route)) || ROUTES[0];
+    const lijst = BLAKERMODUS ? ROUTES_BLAKERS : ROUTES;
+    const gevonden = lijst.find(([re]) => re.test(route)) || lijst[0];
     const [re, pagina, titel] = gevonden;
     const arg = route.match(re)?.[1];
-    tekenKop(route.startsWith('beheer') ? 'Beheer' : (route ? 'Ruinen 1' : 'VV Ruinen · seizoen 26/27'), titel);
+    tekenKop(BLAKERMODUS ? 'Ruinen 1 · blakers' : route.startsWith('beheer') ? 'Beheer' : (route ? 'Ruinen 1' : 'VV Ruinen · seizoen 26/27'), titel);
     tekenTabbalk(route);
     const main = $('#inhoud');
     // Duurt het laden even? Dan grijze vlakken in de vorm van kaarten (springt minder dan 'Laden…')
@@ -2227,7 +2457,7 @@
       if (nr !== bezig) return;
       main.replaceChildren(kaart({}, h('p', { class: 'waarschuwing', text: 'Er ging iets mis bij het laden. Probeer het opnieuw.' }), h('p', { class: 'klein', text: e.message })));
     }
-    document.title = titel === 'Ruinen 1' ? 'Ruinen 1' : `${titel} · Ruinen 1`;
+    document.title = BLAKERMODUS ? (titel === 'Blakers' ? 'Blakers · Ruinen 1' : `${titel} · Blakers`) : titel === 'Ruinen 1' ? 'Ruinen 1' : `${titel} · Ruinen 1`;
   }
 
   const skelet = () => ['b1', 'b2', 'b3'].map((k) => h('div', { class: 'kaart skelet', 'aria-hidden': 'true' }, h('span', { class: 'balk kort' }), h('span', { class: 'balk ' + k })));
@@ -2259,6 +2489,6 @@
   }
   window.addEventListener('hashchange', () => { toon(); window.scrollTo(0, 0); });
   sb.auth.onAuthStateChange((gebeurtenis) => { if (gebeurtenis === 'SIGNED_IN' || gebeurtenis === 'SIGNED_OUT') setTimeout(start, 0); });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register(BASIS + 'sw.js', { scope: BASIS || './' }).catch(() => {});
   start();
 })();
