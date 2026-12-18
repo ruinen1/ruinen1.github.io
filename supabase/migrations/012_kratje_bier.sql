@@ -1,0 +1,5 @@
+-- Kratje bier (toegepast 17-12-2026 via Supabase, migratie kratje_bier):
+-- tabel kratje (status per thuiswedstrijd), blakers.wedstrijd_id + blakers.bron,
+-- statutenregel 'Kratje bier vergeten', instellingen kratje_regel_id en kratje_per_wedstrijd,
+-- functie public.kratje_afhandelen(p_wedstrijd, p_status): bij 'niet_nagekomen' een blaker voor iedere ingedeelde speler.
+-- Zie de live database voor de volledige definitie.
