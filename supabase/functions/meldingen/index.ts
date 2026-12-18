@@ -213,6 +213,13 @@ async function verjaardag(id: string, beslist: boolean) {
     : { titel: '🎂 Verjaardag blijft staan', tekst: `${wie} blijft op ${oud}. ${v.beslist_door_naam ?? 'De commissieleider'}: ${v.toelichting ?? ''}`.trim() };
   return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/', tag: `verjaardag-${id}` });
 }
+// Nieuwe toegangsaanvraag: alleen naar de beheerders, zonder e-mailadres
+async function aanvraag(id: string) {
+  const { data: a } = await db.from('toegangsaanvragen').select('naam,status,aangevraagd_op').eq('id', id).maybeSingle();
+  if (!a || a.status !== 'open' || !await eersteKeer(`aanvraag:${id}:${a.aangevraagd_op}`)) return 0;
+  const { data: b } = await db.from('profielen').select('id').eq('rol', 'beheerder').eq('status', 'actief');
+  return stuur((b ?? []).map((x) => x.id), 'blakers', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Keur goed of wijs af bij Beheer.`, url: SITE + '#/beheer/toegang', tag: `aanvraag-${id}` });
+}
 // Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
 async function blakerRonde(vandaag: string, uur: number) {
   const verslag: string[] = [];
@@ -323,6 +330,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'bezwaar_beslist' && body.id) return antwoord({ ok: true, verstuurd: await bezwaar(body.id, true) });
     if (body.actie === 'verjaardag_verzoek' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, false) });
     if (body.actie === 'verjaardag_beslist' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, true) });
+    if (body.actie === 'aanvraag' && body.id) return antwoord({ ok: true, verstuurd: await aanvraag(String(body.id)) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
