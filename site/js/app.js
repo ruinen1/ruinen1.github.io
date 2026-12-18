@@ -502,10 +502,48 @@
             melding('Training toegevoegd'); toon();
           } catch (e) { melding(e.message); }
         } })),
+      blokTrainingenAanpassen(schema, eind.value),
       kaart({}, kaartKop('Komende trainingen', `${lijst.length}`), lijst.length ? lijst.map((t) => h('a', { class: 'rij', href: `#/beheer/training/${t.id}` },
         h('span', { class: 'groei' + (t.status === 'afgelast' ? ' afgelast' : '') }, h('b', { text: `${dagDatum(t.begin)} · ${tijd(t.begin)}` }), h('span', { class: 'sub', text: `${t.afwezig.length} afgemeld${t.opmerking ? ' · ' + t.opmerking : ''}` })),
         t.status === 'afgelast' ? h('span', { class: 'etiket rood', text: 'Afgelast' }) : h('span', { text: '→' }))) : h('p', { class: 'leeg', text: 'Nog niets ingepland.' })),
     ];
+  }
+  // Meerdere trainingen in één keer: andere dag, tijd of locatie (één seintje aan het team)
+  function blokTrainingenAanpassen(schema, standaardTot) {
+    const vandaag = lokaal(new Date().toISOString());
+    const eersteDag = schema[0]?.weekdag ?? '';
+    const welke = h('select', { id: 'tm-welke' }, [h('option', { value: '', text: 'Alle trainingen' }),
+      ...WEEKDAGEN.map((n, i) => h('option', { value: i + 1, text: `Op ${n}`, selected: i + 1 === eersteDag }))]);
+    const naar = h('select', { id: 'tm-naar' }, [h('option', { value: '', text: 'Zelfde dag' }), ...WEEKDAGEN.map((n, i) => h('option', { value: i + 1, text: `Naar ${n}` }))]);
+    const vanaf = h('input', { type: 'date', id: 'tm-vanaf', value: vandaag });
+    const tot = h('input', { type: 'date', id: 'tm-tot', value: standaardTot });
+    const van = h('input', { type: 'time', id: 'tm-van' });
+    const totTijd = h('input', { type: 'time', id: 'tm-tottijd' });
+    const plek = h('input', { type: 'text', id: 'tm-plek', maxlength: 120, placeholder: 'Leeg = blijft hetzelfde' });
+    const schemaMee = h('select', { id: 'tm-schema' }, [h('option', { value: 'ja', text: 'Ja, ook voor later' }), h('option', { value: 'nee', text: 'Nee, alleen deze periode' })]);
+    return kaart({}, kaartKop('Meerdere trainingen aanpassen'),
+      h('p', { class: 'klein', text: 'Verzet in één keer de dag, de tijd of de locatie van alle trainingen in een periode. Laat een veld leeg om het te houden zoals het is. Afmeldingen blijven staan en wie meldingen aan heeft, krijgt één seintje.' }),
+      h('div', { class: 'raster2' },
+        h('label', { class: 'veld', for: 'tm-welke' }, 'Welke trainingen', welke), h('label', { class: 'veld', for: 'tm-naar' }, 'Dag', naar),
+        h('label', { class: 'veld', for: 'tm-vanaf' }, 'Vanaf', vanaf), h('label', { class: 'veld', for: 'tm-tot' }, 'Tot en met', tot),
+        h('label', { class: 'veld', for: 'tm-van' }, 'Nieuwe begintijd', van), h('label', { class: 'veld', for: 'tm-tottijd' }, 'Nieuwe eindtijd', totTijd)),
+      h('label', { class: 'veld', for: 'tm-plek' }, 'Nieuwe locatie', plek),
+      h('label', { class: 'veld', for: 'tm-schema' }, 'Vast schema ook aanpassen', schemaMee),
+      h('button', { class: 'knop', text: 'Trainingen aanpassen', onclick: async () => {
+        const dagUit = welke.value ? WEEKDAGEN[welke.value - 1] : null;
+        const nl = (d) => d.split('-').reverse().join('-');
+        if (naar.value && !welke.value) { melding('Kies eerst welke trainingsdag je wilt verzetten'); return; }
+        if (!naar.value && !van.value && !totTijd.value && !plek.value.trim()) { melding('Vul in wat er moet veranderen'); return; }
+        const wat = [naar.value ? `naar ${WEEKDAGEN[naar.value - 1]}` : null, van.value || totTijd.value ? `tijd ${van.value || 'zelfde'}–${totTijd.value || 'zelfde'}` : null,
+          plek.value.trim() ? `locatie ${plek.value.trim()}` : null].filter(Boolean).join(', ');
+        if (!confirm(`${dagUit ? 'Alle trainingen op ' + dagUit : 'Alle trainingen'} van ${nl(vanaf.value)} t/m ${nl(tot.value)}: ${wat}. Doorgaan?`)) return;
+        try {
+          const n = await vraag(sb.rpc('pas_trainingen_aan', { p_vanaf: vanaf.value, p_tot: tot.value, p_weekdag: welke.value ? Number(welke.value) : null,
+            p_nieuwe_weekdag: naar.value ? Number(naar.value) : null, p_begintijd: van.value || null, p_eindtijd: totTijd.value || null,
+            p_locatie: plek.value.trim() || null, p_schema: schemaMee.value === 'ja' }));
+          melding(n ? `${n} training(en) aangepast` : 'Geen trainingen gevonden in die periode'); toon();
+        } catch (e) { melding(e.message); }
+      } }));
   }
   async function paginaTrainingBewerk(id) {
     if (!isBeheerder()) return paginaInloggen();
