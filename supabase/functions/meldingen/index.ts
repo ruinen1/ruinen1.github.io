@@ -201,6 +201,18 @@ async function bezwaar(id: string, beslist: boolean) {
       : { titel: '⚖️ Bezwaar afgewezen', tekst: `Blaker van ${wie} ("${wat}") blijft staan. ${z.beslist_door_naam ?? 'De commissieleider'}: ${z.toelichting ?? ''}`.trim() };
   return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/', tag: `bezwaar-${id}` });
 }
+// Verjaardag wijzigen: verzoek en beslissing zijn voor iedereen zichtbaar
+async function verjaardag(id: string, beslist: boolean) {
+  const { data: v } = await db.from('verjaardag_verzoeken').select('*, spelers(naam)').eq('id', id).maybeSingle();
+  if (!v || !await eersteKeer(`verjaardag:${id}:${v.status}`)) return 0;
+  const M = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  const oud = v.oud_dag ? `${v.oud_dag} ${M[v.oud_maand - 1]}` : '?', nieuw = `${v.dag} ${M[v.maand - 1]}`;
+  const wie = v.spelers?.naam ?? 'Iemand';
+  const b = !beslist ? { titel: '🎂 Verjaardag wijzigen?', tekst: `${wie} wil zijn verjaardag van ${oud} naar ${nieuw}: ${v.reden}` }
+    : v.status === 'goedgekeurd' ? { titel: '🎂 Verjaardag aangepast', tekst: `${wie}: ${oud} → ${nieuw} (goedgekeurd door ${v.beslist_door_naam ?? 'de commissieleider'}).` }
+    : { titel: '🎂 Verjaardag blijft staan', tekst: `${wie} blijft op ${oud}. ${v.beslist_door_naam ?? 'De commissieleider'}: ${v.toelichting ?? ''}`.trim() };
+  return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/', tag: `verjaardag-${id}` });
+}
 // Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
 async function blakerRonde(vandaag: string, uur: number) {
   const verslag: string[] = [];
@@ -228,6 +240,15 @@ async function blakerRonde(vandaag: string, uur: number) {
       const { count } = await db.from('blakers').select('id', { count: 'exact', head: true }).eq('speler_id', sid).eq('status', 'open');
       await stuur(await profielenVan([sid]), 'blakers', { titel: '🍺 Nog blakers open', tekst: `Je hebt nog ${count ?? per[sid]} blaker${(count ?? per[sid]) === 1 ? '' : 's'} open. Los ze in met een foto in de app.`, url: BLAKERS + '#/indienen', tag: 'herinnering' });
       verslag.push(`herinnering: ${sid}`);
+    }
+  }
+  // 2b. Maandag 18 uur: wie zijn verjaardag nog niet heeft ingevuld, krijgt een seintje
+  if (new Date(vandaag + 'T12:00:00Z').getUTCDay() === 1 && uur >= 18 && await eersteKeer(`verjaardag-invullen:${vandaag}`)) {
+    const { data: zonder } = await db.from('spelers').select('id').eq('actief', true).eq('gast', false).is('verjaardag_dag', null);
+    const ontvangers = await profielenVan((zonder ?? []).map((x) => x.id));
+    if (ontvangers.length) {
+      await stuur(ontvangers, 'blakers', { titel: '🎂 Vul je verjaardag in', tekst: 'Je verjaardag staat nog niet in de app. Vul hem in bij Mijn instellingen (daarna staat hij vast).', url: BLAKERS + '#/instellingen', tag: 'verjaardag-invullen' });
+      verslag.push(`verjaardag invullen: ${ontvangers.length}`);
     }
   }
   // 3. Zondag 20 uur: samenvatting van de week
@@ -300,6 +321,8 @@ Deno.serve(async (req) => {
     if (body.actie === 'blaker' && body.id) return antwoord({ ok: true, verstuurd: await blaker(body.id) });
     if (body.actie === 'bezwaar' && body.id) return antwoord({ ok: true, verstuurd: await bezwaar(body.id, false) });
     if (body.actie === 'bezwaar_beslist' && body.id) return antwoord({ ok: true, verstuurd: await bezwaar(body.id, true) });
+    if (body.actie === 'verjaardag_verzoek' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, false) });
+    if (body.actie === 'verjaardag_beslist' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, true) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });

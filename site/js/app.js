@@ -444,6 +444,7 @@
           h('span', { class: 'etiket' + (z.status === 'toegekend' ? ' groen' : ' rood'), text: z.status === 'toegekend' ? 'vervalt' : 'blijft' })))));
     }
 
+    blokken.push(...await blokVerjaardagen());
     blokken.push(kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
       Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' + (id === ik ? ' ik' : '') }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' })));
     // Klassement dit seizoen (vervallen telt niet mee)
@@ -461,6 +462,34 @@
       blakers.length > 15 ? h('details', { class: 'uitklap' }, h('summary', { text: `Ouder (${blakers.length - 15})` }), blakers.slice(15).map(lijst)) : null,
       isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open. Je eigen blakers kun je niet zelf wijzigen.' }) : null));
     return blokken;
+  }
+  // Verjaardagen: wie heeft hem nog niet ingevuld, en wijzigingsverzoeken (beslist door de commissieleider)
+  async function blokVerjaardagen() {
+    const uit = [];
+    const verzoeken = await vraag(sb.from('verjaardag_verzoeken').select('*').order('ingediend_op', { ascending: false }).limit(10)).catch(() => []);
+    const open = verzoeken.filter((v) => v.status === 'open');
+    const MND = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+    const dm = (d, m) => (d ? `${d} ${MND[m - 1]}` : '?');
+    if (open.length) {
+      uit.push(kaart({}, kaartKop('🎂 Verjaardag wijzigen', `${open.length} open`), open.map((v) => {
+        const eigen = v.speler_id === st.profiel?.speler_id;
+        const tl = h('input', { type: 'text', maxlength: 300, placeholder: 'Toelichting (verplicht bij afwijzen)', 'aria-label': 'Toelichting' });
+        const beslis = async (goed) => { try { await vraag(sb.rpc('beslis_verjaardag', { p_id: v.id, p_goed: goed, p_toelichting: tl.value || null })); melding(goed ? 'Verjaardag aangepast' : 'Verzoek afgewezen'); await laadGebruiker(); toon(); } catch (e) { melding(e.message); } };
+        return h('div', { class: 'bezwaar' }, h('b', { text: `${spelerNaam(v.speler_id)}: ${dm(v.oud_dag, v.oud_maand)} → ${dm(v.dag, v.maand)}` }),
+          h('p', { class: 'klein', text: `“${v.reden}” · ${KORT(v.ingediend_op)}` }),
+          !isCommissie() ? h('p', { class: 'klein', text: '⏳ Wacht op de commissieleider' })
+            : eigen && !enigeLeider() ? h('p', { class: 'klein let-op', text: 'Je eigen verzoek: een andere commissieleider beslist.' })
+            : [tl, h('div', { class: 'knoppen' }, h('button', { class: 'knop', text: 'Goedkeuren', onclick: () => beslis(true) }), h('button', { class: 'knop stil', text: 'Afwijzen', onclick: () => beslis(false) }))]);
+      })));
+    }
+    const zonder = st.spelers.filter((s) => s.actief && !s.gast && !s.verjaardag_dag);
+    if (zonder.length) {
+      uit.push(kaart({}, kaartKop('🎂 Verjaardag nog niet ingevuld', `${zonder.length}`),
+        h('p', { class: 'klein', text: zonder.map((s) => s.naam).join(', ') }),
+        zonder.some((s) => s.id === st.profiel?.speler_id) ? h('a', { class: 'knop rand', href: '#/instellingen', text: 'Mijn verjaardag invullen' }) : null,
+        h('p', { class: 'klein', text: 'Jarig = blaker. Eenmaal ingevuld staat de verjaardag vast; wijzigen kan alleen met goedkeuring van de commissieleider.' })));
+    }
+    return uit;
   }
   // Snel blakers geven: meerdere spelers tegelijk, met knoppen voor de meest gegeven regels
   function blokBlakerGeven(regels, blakers) {
@@ -550,13 +579,14 @@
           const [kiezer, waarde] = verjaardagKiezer(s, 'vj-' + s.id);
           return h('div', { class: 'kaart bewerk', style: null }, rij,
             h('label', { class: 'veld' }, 'Naam', naamVeld),
-            h('span', { class: 'veld' }, 'Verjaardag (alleen dag en maand)'), kiezer,
+            s.verjaardag_dag ? h('p', { class: 'klein', text: `🔒 Verjaardag ${verjaardagTekst(s)} staat vast. Wijzigen kan alleen via een verzoek van de speler, goedgekeurd door de commissieleider.` })
+              : [h('span', { class: 'veld' }, 'Verjaardag (alleen dag en maand; staat daarna vast)'), kiezer],
             h('div', { class: 'knoppen' },
               h('button', { class: 'knop', text: 'Opslaan', onclick: async () => {
                 try {
                   const v = waarde();
                   if (naamVeld.value.trim().length < 2) throw new Error('Vul een naam in');
-                  await vraag(sb.from('spelers').update({ naam: naamVeld.value.trim(), verjaardag_dag: v.dag, verjaardag_maand: v.maand }).eq('id', s.id));
+                  await vraag(sb.from('spelers').update(s.verjaardag_dag ? { naam: naamVeld.value.trim() } : { naam: naamVeld.value.trim(), verjaardag_dag: v.dag, verjaardag_maand: v.maand }).eq('id', s.id));
                   open.speler = null; await laadGebruiker(); melding('Opgeslagen'); toon();
                 } catch (e) { melding(e.message); }
               } }),
@@ -674,12 +704,27 @@
     ];
     if (ik) {
       const [kiezer, waarde] = verjaardagKiezer(ik, 'mijn-vj');
-      blokken.push(kaart({}, kaartKop('Mijn verjaardag'), status(!!ik.verjaardag_dag, ik.verjaardag_dag ? verjaardagTekst(ik) : 'Nog niet ingevuld'),
-        h('span', { class: 'veld' }, 'Alleen dag en maand. Op je verjaardag krijg je automatisch je blaker 🎂'), kiezer,
-        h('button', { class: 'knop rand', text: 'Opslaan', onclick: async () => {
-          try { const v = waarde(); await vraag(sb.rpc('zet_mijn_verjaardag', { p_dag: v.dag, p_maand: v.maand })); await laadGebruiker(); melding('Verjaardag opgeslagen'); toon(); }
-          catch (e) { melding(e.message); }
-        } })));
+      const verzoeken = await vraag(sb.from('verjaardag_verzoeken').select('*').eq('speler_id', ik.id).order('ingediend_op', { ascending: false }).limit(3)).catch(() => []);
+      const openV = verzoeken.find((v) => v.status === 'open');
+      if (!ik.verjaardag_dag) {
+        blokken.push(kaart({ class: 'accent' }, kaartKop('Mijn verjaardag'), status(false, 'Nog niet ingevuld'),
+          h('p', { class: 'klein', text: 'Alleen dag en maand. Op je verjaardag krijg je automatisch je blaker 🎂. Let op: daarna staat hij vast; wijzigen kan alleen met goedkeuring van de commissieleider.' }), kiezer,
+          h('button', { class: 'knop', text: 'Opslaan (staat daarna vast)', onclick: async () => {
+            try { const v = waarde(); if (!v.dag) throw new Error('Kies dag en maand'); await vraag(sb.rpc('zet_mijn_verjaardag', { p_dag: v.dag, p_maand: v.maand })); await laadGebruiker(); melding('Verjaardag opgeslagen'); toon(); }
+            catch (e) { melding(e.message); }
+          } })));
+      } else {
+        const reden = h('input', { type: 'text', maxlength: 300, placeholder: 'Waarom klopt hij niet?', 'aria-label': 'Reden' });
+        blokken.push(kaart({}, kaartKop('Mijn verjaardag', '🔒 staat vast'), status(true, verjaardagTekst(ik)),
+          openV ? h('p', { class: 'klein let-op', text: `⏳ Je verzoek om ${openV.dag}-${openV.maand} wacht op de commissieleider.` })
+            : h('details', { class: 'uitklap' }, h('summary', { text: 'Klopt niet? Vraag een wijziging aan' }), kiezer, reden,
+              h('p', { class: 'klein', text: 'De commissieleider beslist en het hele team ziet het verzoek.' }),
+              h('button', { class: 'knop rand', text: 'Verzoek indienen', onclick: async () => {
+                try { const v = waarde(); if (!v.dag) throw new Error('Kies dag en maand'); await vraag(sb.rpc('vraag_verjaardag_wijziging', { p_dag: v.dag, p_maand: v.maand, p_reden: reden.value })); melding('Verzoek ingediend'); toon(); }
+                catch (e) { melding(e.message); }
+              } })),
+          verzoeken.filter((v) => v.status !== 'open').slice(0, 1).map((v) => h('p', { class: 'klein', text: `Laatste verzoek ${v.status} door ${v.beslist_door_naam || 'commissieleider'}${v.toelichting ? ': “' + v.toelichting + '”' : ''}` }))));
+      }
     }
     blokken.push(kaart({}, kaartKop('Account'), status(!!st.profiel.speler_id, st.profiel.speler_id ? `Gekoppeld aan ${spelerNaam(st.profiel.speler_id)}` : 'Nog niet aan een speler gekoppeld: vraag de beheerder'),
       h('p', { class: 'klein', text: `Ingelogd als ${st.profiel.email} · rol: ${ROLNAAM[st.profiel.rol] || st.profiel.rol}` }),
