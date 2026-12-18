@@ -75,6 +75,17 @@ with sync_playwright() as p:
         if ROL != 'anon': pg.context.add_init_script(f"localStorage.setItem('sb-fjflshepxnizrcrhxgqs-auth-token', {json.dumps(json.dumps(sessie))});")
     if os.environ.get('DATUM'): pg.clock.set_fixed_time(datetime.datetime.fromisoformat(os.environ['DATUM']))
     if os.environ.get('ALSAPP'): pg.add_init_script("const _m=window.matchMedia.bind(window);window.matchMedia=(q)=>q.includes('standalone')?{matches:true,media:q,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}:_m(q);Object.defineProperty(Notification,'permission',{get:()=>'default'});")
+    if os.environ.get('ONLINE'):
+        def ws(w):
+            def bericht(m):
+                try: jr, ref, topic, ev, pl = json.loads(m)
+                except Exception: return
+                w.send(json.dumps([jr, ref, topic, 'phx_reply', {'status': 'ok', 'response': {'postgres_changes': []} if ev == 'phx_join' else {}}]))
+                if ev == 'phx_join':
+                    n = int(os.environ['ONLINE'])
+                    w.send(json.dumps([None, None, topic, 'presence_state', {f'p{i}': {'metas': [{'phx_ref': f'r{i}'}]} for i in range(n)}]))
+            w.on_message(bericht)
+        pg.route_web_socket('**/realtime/v1/websocket**', ws)
     pg.on('pageerror', lambda e: fouten.append(str(e)))
     pg.on('console', lambda m: fouten.append(m.text) if m.type == 'error' else None)
     paginas = sys.argv[2].replace('WID', 'w/' + F['wedstrijden'][1]['id']).split(',') if len(sys.argv) > 2 else ['']

@@ -167,6 +167,7 @@
       const n = ongelezen();
       rechts.push(h('a', { class: 'kopknop', href: '#/berichten', 'aria-label': n ? `Meldingen, ${n} nieuw` : 'Meldingen', title: 'Meldingen' }, svg(ICOON.bel), n ? h('span', { class: 'teller', text: n > 9 ? '9+' : n }) : null));
     }
+    if (isTeamlid() && st.online) rechts.unshift(h('span', { class: 'online', id: 'online', title: 'Nu in de app', 'aria-label': `${st.online} nu online` }, h('span', { class: 'stip groen', 'aria-hidden': 'true' }), h('span', { text: `${st.online} online` })));
     $('#kop-rechts').replaceChildren(...rechts);
   }
   function tekenTabbalk(route) {
@@ -1131,6 +1132,26 @@
     await laadGebruiker().catch(() => {});
     await toon();
     herstelMeldingen();
+    startOnline();
+  }
+  // Wie is er nu online: alleen het aantal, geen namen. Via Supabase Realtime (presence); niets wordt opgeslagen.
+  let onlineKanaal = null;
+  function tekenOnline() {
+    const el = $('#online');
+    if (el) { el.lastChild.textContent = `${st.online} online`; el.setAttribute('aria-label', `${st.online} nu online`); }
+    else tekenKop($('#kop-boven').textContent, $('#kop-titel').textContent);
+  }
+  function startOnline() {
+    if (!isTeamlid()) { if (onlineKanaal) { sb.removeChannel(onlineKanaal); onlineKanaal = null; st.online = 0; } return; }
+    if (onlineKanaal) return;
+    onlineKanaal = sb.channel('online', { config: { presence: { key: st.profiel.id } } });
+    onlineKanaal.on('presence', { event: 'sync' }, () => { st.online = Object.keys(onlineKanaal.presenceState()).length; tekenOnline(); })
+      .subscribe(async (status) => { if (status === 'SUBSCRIBED' && document.visibilityState === 'visible') await onlineKanaal.track({}); });
+    // App op de achtergrond = niet meer 'nu online'
+    document.addEventListener('visibilitychange', () => {
+      if (!onlineKanaal) return;
+      if (document.visibilityState === 'visible') onlineKanaal.track({}); else onlineKanaal.untrack();
+    });
   }
   window.addEventListener('hashchange', () => { toon(); window.scrollTo(0, 0); });
   sb.auth.onAuthStateChange((gebeurtenis) => { if (gebeurtenis === 'SIGNED_IN' || gebeurtenis === 'SIGNED_OUT') setTimeout(start, 0); });

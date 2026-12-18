@@ -371,3 +371,6 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 .keuze .chip[aria-pressed="true"] { background: var(--blauw) !important; border-color: var(--blauw) !important; color: #fff !important; }
 @media (prefers-color-scheme: dark) { :root:not([data-thema="licht"]) .keuze .chip[aria-pressed="true"] { color: #0E1320 !important; } }
 :root[data-thema="donker"] .keuze .chip[aria-pressed="true"] { color: #0E1320 !important; }
+/* Aantal mensen nu online (in de kop) */
+.online { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 13px; font-weight: 600; padding: 0 6px; }
+.online .stip { width: 9px; height: 9px; background: #4CC38A; box-shadow: 0 0 0 3px rgba(76, 195, 138, .25); }
