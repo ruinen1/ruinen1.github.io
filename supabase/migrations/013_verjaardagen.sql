@@ -1,0 +1,2 @@
+-- Toegepast via Supabase: kolommen verjaardag_dag/verjaardag_maand op spelers (geen geboortejaar),
+-- functie zet_mijn_verjaardag(p_dag, p_maand) voor teamleden, onderdelen verjaardagen en verjaardagen_agenda.
