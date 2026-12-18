@@ -631,7 +631,7 @@
 
   // ---------- Beheer: logboek ----------
   const LOG_ACTIE = { INSERT: 'toegevoegd', UPDATE: 'gewijzigd', DELETE: 'verwijderd' };
-  const LOG_TABEL = { wedstrijden: 'Wedstrijd', spelers: 'Speler', profielen: 'Account', instellingen: 'Instelling', statuten: 'Regel', blakers: 'Blaker', vrijstellingen: 'Vrijstelling', uitnodigingen: 'Uitnodiging', opvallend: 'Opvallend', trainingen: 'Training', trainingsschema: 'Trainingsschema' };
+  const LOG_TABEL = { wedstrijden: 'Wedstrijd', spelers: 'Speler', profielen: 'Account', instellingen: 'Instelling', statuten: 'Regel', blakers: 'Blaker', vrijstellingen: 'Vrijstelling', blaker_indieningen: 'Indiening', blaker_bezwaren: 'Bezwaar', verjaardag_verzoeken: 'Verjaardagsverzoek', seizoenen: 'Seizoen', uitnodigingen: 'Uitnodiging', opvallend: 'Opvallend', trainingen: 'Training', trainingsschema: 'Trainingsschema' };
   function logOnderwerp(x) {
     const r = x.nieuw || x.oud || {};
     switch (x.tabel) {
@@ -644,21 +644,27 @@
       case 'trainingen': return `${r.begin ? dagDatum(r.begin) : ''}${r.status === 'afgelast' ? ' (afgelast)' : ''}`;
       case 'trainingsschema': return `${WEEKDAGEN[(r.weekdag || 1) - 1]} ${String(r.begintijd || '').slice(0, 5)}`;
       case 'opvallend': return r.onderwerp;
+      case 'blaker_indieningen': return `${spelerNaam(r.speler_id)}: ${r.status}${r.reden ? ' (' + r.reden + ')' : ''}`;
+      case 'blaker_bezwaren': return `${spelerNaam(r.speler_id)}: ${r.status} · “${r.reden}”`;
+      case 'verjaardag_verzoeken': return `${spelerNaam(r.speler_id)}: ${r.dag}-${r.maand} (${r.status})`;
+      case 'vrijstellingen': return spelerNaam(r.speler_id);
+      case 'seizoenen': return `${r.id}${r.actief ? ' (actief)' : ''}`;
       default: return '';
     }
   }
+  // Logboek: voor iedereen de blakerzaken (wie deed wat), voor beheerders alles
   async function paginaLogboek() {
-    if (!isBeheerder()) return paginaInloggen();
-    const [log, profielen] = await Promise.all([vraag(sb.from('wijzigingen').select('*').order('op', { ascending: false }).limit(150)), vraag(sb.from('profielen').select('id,email,speler_id'))]);
-    const wie = (id) => { if (!id) return 'automatisch'; const p = profielen.find((x) => x.id === id); return p ? (p.speler_id ? spelerNaam(p.speler_id) : p.email) : 'onbekend'; };
+    if (!isTeamlid()) return paginaInloggen();
+    const [log, profielen] = await Promise.all([vraag(sb.from('wijzigingen').select('*').order('op', { ascending: false }).limit(150)), isBeheerder() ? vraag(sb.from('profielen').select('id,email,speler_id')) : []]);
+    const wie = (id, naam) => { if (!id) return 'automatisch'; if (naam) return naam; const p = profielen.find((x) => x.id === id); return p ? (p.speler_id ? spelerNaam(p.speler_id) : p.email) : 'iemand'; };
     const velden = (x) => x.actie === 'UPDATE' && x.oud && x.nieuw ? Object.keys(x.nieuw).filter((k) => !['bijgewerkt_op', 'handmatige_velden'].includes(k) && JSON.stringify(x.oud[k]) !== JSON.stringify(x.nieuw[k])) : [];
     const handmatig = log.filter((x) => x.door);
     return [
-      h('p', { class: 'klein', text: 'Wat er de laatste tijd is gewijzigd en door wie.' }),
+      h('p', { class: 'klein', text: 'Alles wat er met blakers, regels, vrijstellingen, indieningen, bezwaren en verjaardagen gebeurt, met wie het deed. Niets kan hier worden gewist.' }),
       kaart({}, kaartKop('Logboek', `${handmatig.length} wijzigingen`), handmatig.length ? handmatig.map((x) => h('div', { class: 'rij' },
         h('span', { class: 'groei' }, h('b', { text: `${LOG_TABEL[x.tabel] || x.tabel} ${LOG_ACTIE[x.actie]}` }),
           h('span', { class: 'sub', text: [logOnderwerp(x), velden(x).length ? `(${velden(x).join(', ')})` : null].filter(Boolean).join(' ') })),
-        h('span', { class: 'klein rechts-tekst', text: `${wie(x.door)}\n${kortDatum(x.op)} ${tijd(x.op)}` }))) : h('p', { class: 'leeg', text: 'Nog geen wijzigingen.' })),
+        h('span', { class: 'klein rechts-tekst', text: `${wie(x.door, x.door_naam)}\n${kortDatum(x.op)} ${tijd(x.op)}` }))) : h('p', { class: 'leeg', text: 'Nog geen wijzigingen.' })),
     ];
   }
 
@@ -985,7 +991,7 @@
     if (!isTeamlid()) return paginaInloggen();
     const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), sub ? h('span', { class: 'sub', text: sub }) : null), h('span', { text: '→' }));
     return [
-      kaart({}, [['#/mijn', '🍺 Mijn blakers', 'Jouw overzicht'], ['#/instellingen', '⚙️ Mijn instellingen', 'Meldingen, wachtwoord, account'], ['#/berichten', 'Meldingen', 'Alles wat de app je stuurde'],
+      kaart({}, [['#/mijn', '🍺 Mijn blakers', 'Jouw overzicht'], ['#/instellingen', '⚙️ Mijn instellingen', 'Meldingen, wachtwoord, account'], ['#/berichten', 'Meldingen', 'Alles wat de app je stuurde'], ['#/logboek', '📖 Logboek', 'Wie deed wat (voor iedereen zichtbaar)'],
         ...(alsApp() ? [] : [['#/app', 'Op je beginscherm', 'Blakers als eigen app']])].map(rij)),
       isBeheerder() ? kaart({}, rij(['#/beheer', 'Beheer', 'Teamleden, toegang en commissieleider, spelerslijst'])) : null,
     ];
@@ -1044,7 +1050,7 @@
     [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
     [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
     [/^beheer$/, paginaBlakerBeheer, 'Beheer'], [/^beheer\/toegang$/, paginaToegang, 'Teamleden en toegang'], [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'],
-    [/^beheer[/]logboek$/, paginaLogboek, 'Logboek'], [/^mijn$/, paginaMijn, 'Mijn blakers'], [/^seizoen$/, paginaSeizoen, 'Seizoen afsluiten'],
+    [/^(beheer[/])?logboek$/, paginaLogboek, 'Logboek'], [/^mijn$/, paginaMijn, 'Mijn blakers'], [/^seizoen$/, paginaSeizoen, 'Seizoen afsluiten'],
   ];
   let bezig = 0;
   async function toon() {

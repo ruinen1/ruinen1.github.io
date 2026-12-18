@@ -354,6 +354,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'aanvraag' && body.id) return antwoord({ ok: true, verstuurd: await aanvraag(String(body.id)) });
     if (body.actie === 'regel' && body.id) return antwoord({ ok: true, verstuurd: await regel(body.id, String(body.soort ?? '')) });
     if (body.actie === 'seizoen' && body.id) return antwoord({ ok: true, verstuurd: await seizoen(String(body.id)) });
+    if (body.actie === 'team' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'blakers', { titel: String(body.titel ?? 'Blakers').slice(0, 80), tekst: body.tekst.slice(0, 300), url: BLAKERS + '#/logboek', tag: `team-${Date.now()}` }) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
