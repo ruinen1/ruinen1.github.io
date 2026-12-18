@@ -290,6 +290,15 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 
 .duimnagel img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; display: block; }
 
+.bierteller { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bierteller .tel { background: var(--kaart); border-radius: 12px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.bierteller .cijfer { font-size: 24px; }
+.bierteller .sub { font-size: 11px; color: var(--stil); }
+.keuze.wrap { flex-wrap: wrap; }
+.spelerkeuze { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; max-height: 320px; overflow: auto; }
+.bezwaar { border-left: 3px solid var(--geel); padding-left: 10px; display: flex; flex-direction: column; gap: 6px; }
+.bezwaar + .bezwaar { margin-top: 8px; }
+
 @media (prefers-color-scheme: dark) {
   :root {
     --navy: #1B2338; --navy-licht: #AEB9D6; --blauw: #7FA2FF; --blauw-licht: #22305A;

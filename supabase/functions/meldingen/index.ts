@@ -91,7 +91,7 @@ async function ronde() {
   if (uur >= 4 && await eersteKeer(`opruimen:${vandaag}`)) verslag.push(`foto's opgeruimd: ${await opruimen()}`);
   // Alleen de blakers-omgeving in gebruik: geen herinneringen, takenlijst of storingsmeldingen van de teamsite
   const { data: ab } = await db.from('instellingen').select('waarde').eq('sleutel', 'alleen_blakers').maybeSingle();
-  if (ab?.waarde === true) { verslag.push('alleen blakers'); return verslag; }
+  if (ab?.waarde === true) { verslag.push('alleen blakers', ...await blakerRonde(vandaag, uur)); return verslag; }
   for (const w of ws ?? []) {
     const aftrap = new Date(w.aftrap);
     const datum = lokaleDatum(aftrap);
@@ -177,10 +177,76 @@ async function beoordeeld(id: string) {
       : `${i.spelers?.naam ?? 'Iemand'}: ${i.blakers?.reden ?? 'blaker'} afgekeurd door ${wie}: ${i.reden ?? ''}`.trim(),
     url: BLAKERS + '#/indieningen', tag: `beoordeeld-${id}` });
 }
+// Gegeven blakers: in één keer aan meerdere spelers gegeven (zelfde reden, zelfde gever) = één melding
 async function blaker(id: string) {
   const { data: b } = await db.from('blakers').select('*, spelers(naam)').eq('id', id).maybeSingle();
-  if (!b || !await eersteKeer(`blaker:${id}`)) return 0;
-  return stuur(null, 'blakers', { titel: '🍺 Blaker gegeven', tekst: `${b.spelers?.naam ?? 'Iemand'}: ${b.reden}${b.gegeven_door ? ` (door ${b.gegeven_door})` : ''}.`, url: BLAKERS + '#/', tag: `blaker-${id}` });
+  if (!b) return 0;
+  const van = new Date(new Date(b.aangemaakt_op).getTime() - 120e3).toISOString();
+  let q = db.from('blakers').select('id, spelers(naam)').eq('reden', b.reden).gte('aangemaakt_op', van).lte('aangemaakt_op', b.aangemaakt_op);
+  q = b.gegeven_door ? q.eq('gegeven_door', b.gegeven_door) : q.is('gegeven_door', null);
+  const { data: groep } = await q;
+  const ids = (groep ?? []).map((x) => x.id).sort();
+  if (!await eersteKeer(`blakergroep:${ids[0] ?? id}`)) return 0;
+  const namen = (groep?.length ? groep : [b]).map((x) => x.spelers?.naam).filter(Boolean);
+  return stuur(null, 'blakers', { titel: '🍺 Blaker gegeven', tekst: `${namen.join(', ')}: ${b.reden}${b.gegeven_door ? ` (door ${b.gegeven_door})` : ''}. Bezwaar kan binnen 48 uur.`, url: BLAKERS + '#/', tag: `blaker-${id}` });
+}
+async function bezwaar(id: string, beslist: boolean) {
+  const { data: z } = await db.from('blaker_bezwaren').select('*, blakers(reden), spelers(naam)').eq('id', id).maybeSingle();
+  if (!z || !await eersteKeer(`bezwaar:${id}:${z.status}`)) return 0;
+  const wie = z.spelers?.naam ?? 'Iemand', wat = z.blakers?.reden ?? 'blaker';
+  const b = !beslist
+    ? { titel: '⚖️ Bezwaar gemaakt', tekst: `${wie} maakt bezwaar tegen "${wat}": ${z.reden}` }
+    : z.status === 'toegekend'
+      ? { titel: '⚖️ Bezwaar toegekend', tekst: `Blaker van ${wie} ("${wat}") vervalt. Besloten door ${z.beslist_door_naam ?? 'de commissieleider'}.` }
+      : { titel: '⚖️ Bezwaar afgewezen', tekst: `Blaker van ${wie} ("${wat}") blijft staan. ${z.beslist_door_naam ?? 'De commissieleider'}: ${z.toelichting ?? ''}`.trim() };
+  return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/', tag: `bezwaar-${id}` });
+}
+// Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
+async function blakerRonde(vandaag: string, uur: number) {
+  const verslag: string[] = [];
+  const [, m, d] = vandaag.split('-').map(Number);
+  // 1. Jarig = blaker (vanaf 8 uur)
+  if (uur >= 8) {
+    const { data: regel } = await db.from('statuten').select('id,tekst,prijs').eq('gearchiveerd', false).ilike('tekst', 'jarig%').limit(1).maybeSingle();
+    const { data: jarigen } = await db.from('spelers').select('id,naam').eq('actief', true).eq('gast', false).eq('verjaardag_dag', d).eq('verjaardag_maand', m);
+    for (const s of (regel ? jarigen ?? [] : [])) {
+      if (!await eersteKeer(`jarig:${s.id}:${vandaag}`)) continue;
+      const { data: nieuw } = await db.from('blakers').insert({ speler_id: s.id, regel_id: regel!.id, reden: regel!.tekst, prijs: regel!.prijs, datum: vandaag, status: 'open', gegeven_door: 'Automatisch (verjaardag)', bron: 'automatisch' }).select('id').single();
+      await stuur(null, 'blakers', { titel: `🎂 ${s.naam} is jarig!`, tekst: `Gefeliciteerd! Volgens de regels: jarig = blaker. Proost 🍺`, url: BLAKERS + '#/', tag: `jarig-${s.id}` });
+      verslag.push(`jarig: ${s.naam}${nieuw ? '' : ' (blaker mislukt)'}`);
+    }
+  }
+  // 2. Herinnering: blakers die langer dan 3 weken open staan (één keer per week, om 18 uur)
+  if (uur >= 18) {
+    const week = Math.floor(Date.parse(vandaag) / (7 * 864e5));
+    const grens = new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
+    const { data: oud } = await db.from('blakers').select('speler_id').eq('status', 'open').lte('datum', grens);
+    const per: Record<string, number> = {};
+    for (const x of oud ?? []) per[x.speler_id] = (per[x.speler_id] ?? 0) + 1;
+    for (const [sid] of Object.entries(per)) {
+      if (!await eersteKeer(`herinnering:${sid}:${week}`)) continue;
+      const { count } = await db.from('blakers').select('id', { count: 'exact', head: true }).eq('speler_id', sid).eq('status', 'open');
+      await stuur(await profielenVan([sid]), 'blakers', { titel: '🍺 Nog blakers open', tekst: `Je hebt nog ${count ?? per[sid]} blaker${(count ?? per[sid]) === 1 ? '' : 's'} open. Los ze in met een foto in de app.`, url: BLAKERS + '#/indienen', tag: 'herinnering' });
+      verslag.push(`herinnering: ${sid}`);
+    }
+  }
+  // 3. Zondag 20 uur: samenvatting van de week
+  if (new Date(vandaag + 'T12:00:00Z').getUTCDay() === 0 && uur >= 20 && await eersteKeer(`samenvatting:${vandaag}`)) {
+    const weekGeleden = new Date(Date.now() - 7 * 864e5).toISOString();
+    const [{ count: nieuw }, { count: ingelost }, { data: open }] = await Promise.all([
+      db.from('blakers').select('id', { count: 'exact', head: true }).gte('aangemaakt_op', weekGeleden),
+      db.from('blaker_indieningen').select('id', { count: 'exact', head: true }).eq('status', 'goedgekeurd').gte('beoordeeld_op', weekGeleden),
+      db.from('blakers').select('speler_id, spelers(naam)').eq('status', 'open'),
+    ]);
+    const tel: Record<string, number> = {};
+    for (const x of open ?? []) { const n = x.spelers?.naam ?? '?'; tel[n] = (tel[n] ?? 0) + 1; }
+    const top = Object.entries(tel).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, k]) => `${n} (${k})`).join(', ');
+    if (nieuw || ingelost || top) {
+      await stuur(null, 'blakers', { titel: '📊 Blakers deze week', tekst: `${nieuw ?? 0} nieuw, ${ingelost ?? 0} ingelost.${top ? ` Meeste open: ${top}.` : ' Niemand heeft nog iets open!'}`, url: BLAKERS + '#/', tag: 'samenvatting' });
+      verslag.push('samenvatting');
+    }
+  }
+  return verslag;
 }
 // Foto's van beoordeelde indieningen na 60 dagen weghalen (zuinig met opslag)
 async function opruimen() {
@@ -232,6 +298,8 @@ Deno.serve(async (req) => {
     if (body.actie === 'wedstrijd' && body.id) return antwoord({ ok: true, verstuurd: await wedstrijd(body.id) });
     if (body.actie === 'indiening' && body.id) return antwoord({ ok: true, verstuurd: await indiening(body.id) });
     if (body.actie === 'blaker' && body.id) return antwoord({ ok: true, verstuurd: await blaker(body.id) });
+    if (body.actie === 'bezwaar' && body.id) return antwoord({ ok: true, verstuurd: await bezwaar(body.id, false) });
+    if (body.actie === 'bezwaar_beslist' && body.id) return antwoord({ ok: true, verstuurd: await bezwaar(body.id, true) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
