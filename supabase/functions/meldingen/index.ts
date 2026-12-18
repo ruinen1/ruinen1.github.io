@@ -221,6 +221,26 @@ async function aanvraag(id: string) {
   return stuur((b ?? []).map((x) => x.id), 'blakers', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Toestaan of afwijzen kan direct vanuit deze melding.`, url: SITE + `#/beheer/toegang?aanvraag=${encodeURIComponent(id)}`, tag: `aanvraag-${id}`,
     acties: [{ action: 'goed', title: '✅ Toestaan' }, { action: 'af', title: '❌ Afwijzen' }] });
 }
+// Regel toegevoegd, gewijzigd of gearchiveerd: het hele team krijgt een melding (met de oude versie erbij)
+async function regel(id: string, soort: string) {
+  const { data: r } = await db.from('statuten').select('*').eq('id', id).maybeSingle();
+  if (!r || !await eersteKeer(`regel:${id}:${r.gewijzigd_op}`)) return 0;
+  const door = r.gewijzigd_door ? ` (door ${r.gewijzigd_door})` : '';
+  const b = soort === 'insert' ? { titel: '📜 Nieuwe regel', tekst: `${r.tekst} = ${r.prijs} blaker${Number(r.prijs) === 1 ? '' : 's'}${door}` }
+    : r.gearchiveerd ? { titel: '📜 Regel geschrapt', tekst: `${r.tekst}${door}` }
+    : r.vorige_tekst != null && (r.vorige_tekst !== r.tekst || Number(r.vorige_prijs) !== Number(r.prijs))
+      ? { titel: '📜 Regel aangepast', tekst: `Was: ${r.vorige_tekst} (${r.vorige_prijs}). Nu: ${r.tekst} (${r.prijs})${door}` }
+      : { titel: '📜 Regel terug', tekst: `${r.tekst} (${r.prijs})${door}` };
+  return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/statuten', tag: `regel-${id}` });
+}
+// Seizoen afgesloten: de blakerkoning bekendmaken
+async function seizoen(id: string) {
+  const { data: z } = await db.from('blaker_seizoenen').select('*').eq('seizoen', id).maybeSingle();
+  if (!z || !await eersteKeer(`seizoen:${id}`)) return 0;
+  const k = (z.klassement ?? []) as { naam: string; aantal: number }[];
+  const top = k.length ? k.filter((x) => x.aantal === k[0].aantal).map((x) => x.naam).join(' en ') : null;
+  return stuur(null, 'blakers', { titel: `👑 Blakerkoning ${id.replace('-', '/')}`, tekst: top ? `${top} met ${k[0].aantal} blakers! In totaal ${z.ingelost} ingelost. Het nieuwe seizoen begint met een schone stand.` : 'Seizoen afgesloten. Het nieuwe seizoen begint met een schone stand.', url: BLAKERS + '#/', tag: `seizoen-${id}` });
+}
 // Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
 async function blakerRonde(vandaag: string, uur: number) {
   const verslag: string[] = [];
@@ -332,6 +352,8 @@ Deno.serve(async (req) => {
     if (body.actie === 'verjaardag_verzoek' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, false) });
     if (body.actie === 'verjaardag_beslist' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, true) });
     if (body.actie === 'aanvraag' && body.id) return antwoord({ ok: true, verstuurd: await aanvraag(String(body.id)) });
+    if (body.actie === 'regel' && body.id) return antwoord({ ok: true, verstuurd: await regel(body.id, String(body.soort ?? '')) });
+    if (body.actie === 'seizoen' && body.id) return antwoord({ ok: true, verstuurd: await seizoen(String(body.id)) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
