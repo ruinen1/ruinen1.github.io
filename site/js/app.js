@@ -41,7 +41,8 @@
     programma: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',
     stand: 'M4 6h16M4 12h16M4 18h10',
     stats: 'M5 20V10M12 20V4M19 20v-7',
-    meer: 'M5 12h.01M12 12h.01M19 12h.01',
+    meer: 'M4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M10.4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M16.8 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0',
+    regels: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
     beheer: 'M12 8a4 4 0 1 0 0 .01M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
     camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
     vink: 'M5 12l4 4L19 6',
@@ -170,7 +171,7 @@
   }
   function tekenTabbalk(route) {
     const items = isTeamlid() ? [['#/', 'Stand', ICOON.stand], ['#/indienen', 'Indienen', ICOON.camera],
-      ['#/indieningen', isCommissie() ? 'Beoordelen' : 'Indieningen', ICOON.vink, isCommissie() ? st.teBeoordelen : st.openIndieningen], ['#/statuten', 'Regels', ICOON.programma]]
+      ['#/indieningen', isCommissie() ? 'Beoordelen' : 'Indieningen', ICOON.vink, isCommissie() ? st.teBeoordelen : st.openIndieningen], ['#/statuten', 'Regels', ICOON.regels]]
       : [['#/', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]];
     if (isTeamlid()) items.push(['#/meer', 'Meer', ICOON.meer]);
     const nav = $('#tabbalk'); nav.replaceChildren();
@@ -434,6 +435,7 @@
           h('button', { class: 'knop stil klein-knop', text: 'Bezwaar', onclick: () => { uit.hidden = false; veld.focus(); } })), uit);
       })));
     }
+    const i0 = blokken.length;   // bezwaren en verzoeken komen straks onder het klassement
     // Bezwaren: open (commissieleider beslist) en recent beslist
     const openZ = bezwaren.filter((z) => z.status === 'open');
     const recentZ = bezwaren.filter((z) => z.status !== 'open').slice(0, 5);
@@ -460,7 +462,9 @@
           h('span', { class: 'etiket' + (z.status === 'toegekend' ? ' groen' : ' rood'), text: z.status === 'toegekend' ? 'vervalt' : 'blijft' })))));
     }
 
-    blokken.push(...await blokVerjaardagen());
+    const vj = await blokVerjaardagen();
+    blokken.push(...vj.filter((k) => !k.classList.contains('vj-leeg')));
+    const tussen = blokken.splice(i0);
     blokken.push(kaart({}, kaartKop('Openstaande blakers', `totaal ${Object.values(perSpeler).reduce((a, b) => a + b, 0)}`),
       Object.keys(perSpeler).length ? Object.entries(perSpeler).sort((a, b) => b[1] - a[1]).map(([id, n]) => h('div', { class: 'rij' + (id === ik ? ' ik' : '') }, h('b', { text: spelerNaam(id) }), h('span', { class: 'cijfer', text: n }))) : h('p', { class: 'leeg', text: 'Niets open.' })));
     // Klassement dit seizoen (vervallen telt niet mee)
@@ -468,6 +472,7 @@
     const rang = Object.entries(telt).sort((a, b) => b[1] - a[1] || spelerNaam(a[0]).localeCompare(spelerNaam(b[0])));
     if (rang.length) blokken.push(kaart({}, kaartKop('Blakerklassement', 'dit seizoen, ook ingelost'),
       rang.slice(0, 10).map(([id, n], i) => h('div', { class: 'rij' + (id === ik ? ' ik' : '') }, h('span', { class: 'nr', text: i === 0 ? '🍺' : i + 1 }), h('b', { class: 'groei', text: spelerNaam(id) }), h('span', { class: 'cijfer', text: `${n}×` })))));
+    blokken.push(...tussen);
     if (isCommissie() && regels.length) blokken.push(blokBlakerGeven(regels, blakers));
     const lijst = (b) => h('div', { class: 'rij' },
       h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}${b.gegeven_door ? ' · door ' + b.gegeven_door : ''}${bezwaarVan(b) ? ' · bezwaar ' + bezwaarVan(b).status : ''}` })),
@@ -479,6 +484,7 @@
     blokken.push(kaart({}, kaartKop('Alle blakers', `${blakers.length}`), blakers.length ? blakers.slice(0, 15).map(lijst) : h('p', { class: 'leeg', text: 'Nog geen blakers.' }),
       blakers.length > 15 ? h('details', { class: 'uitklap' }, h('summary', { text: `Ouder (${blakers.length - 15})` }), blakers.slice(15).map(lijst)) : null,
       isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open. Je eigen blakers kun je niet zelf wijzigen.' }) : null));
+    blokken.push(...vj.filter((k) => k.classList.contains('vj-leeg')));
     if (archief.length) blokken.push(kaart({}, kaartKop('👑 Vorige seizoenen'), archief.map((z) => {
       const k = z.klassement || [];
       return h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: `${z.seizoen.replace('-', '/')}: ${k.length ? k.filter((x) => x.aantal === k[0].aantal).map((x) => x.naam).join(' & ') : 'geen blakers'}` }),
@@ -517,10 +523,10 @@
     const tegel = (n, t) => h('div', { class: 'tel' }, h('span', { class: 'cijfer', text: n }), h('span', { class: 'sub', text: t }));
     const status = (b) => {
       const z = bezwaren.find((x) => x.blaker_id === b.id), i = indieningen.filter((x) => x.blaker_id === b.id).sort((a, c) => c.ingediend_op.localeCompare(a.ingediend_op))[0];
-      return [b.status, z ? `bezwaar ${z.status}` : null, b.status === 'open' && i?.status === 'ingediend' ? 'foto ingediend' : null, b.status === 'open' && i?.status === 'afgekeurd' ? `foto afgekeurd: ${i.reden}` : null].filter(Boolean).join(' · ');
+      return [z ? `bezwaar ${z.status}` : null, b.status === 'open' && i?.status === 'ingediend' ? 'foto ingediend' : null, b.status === 'open' && i?.status === 'afgekeurd' ? `foto afgekeurd: ${i.reden}` : null].filter(Boolean).join(' · ');
     };
     const rij = (b) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: b.reden }),
-      h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')}${b.gegeven_door ? ' · door ' + b.gegeven_door : ''} · ${status(b)}` })),
+      h('span', { class: 'sub', text: [new Date(b.datum).toLocaleDateString('nl-NL'), b.gegeven_door ? 'door ' + b.gegeven_door : null, status(b)].filter(Boolean).join(' · ') })),
       b.status === 'ingelost' ? proostKnop(b, proosten) : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }));
     return [
       h('div', { class: 'bierteller' }, tegel(open.length, 'open'), tegel(dit.filter((b) => b.status === 'ingelost').length, 'ingelost dit seizoen'), tegel(dit.length, 'gekregen dit seizoen')),
@@ -576,7 +582,7 @@
     }
     const zonder = st.spelers.filter((s) => s.actief && !s.gast && !s.verjaardag_dag);
     if (zonder.length) {
-      uit.push(kaart({}, kaartKop('🎂 Verjaardag nog niet ingevuld', `${zonder.length}`),
+      uit.push(kaart({ class: 'vj-leeg' }, kaartKop('🎂 Verjaardag nog niet ingevuld', `${zonder.length}`),
         h('p', { class: 'klein', text: zonder.map((s) => s.naam).join(', ') }),
         zonder.some((s) => s.id === st.profiel?.speler_id) ? h('a', { class: 'knop rand', href: '#/instellingen', text: 'Mijn verjaardag invullen' }) : null,
         h('p', { class: 'klein', text: 'Jarig = blaker. Eenmaal ingevuld staat de verjaardag vast; wijzigen kan alleen met goedkeuring van de commissieleider.' })));
@@ -895,6 +901,7 @@
       blokken.push(kaart({}, kaartKop('Blaker inlossen', `${open.length} open`),
         h('p', { class: 'klein', text: 'Vink aan welke blaker(s) je inlost, maak een foto als bewijs (bijvoorbeeld het dienblad met bier) en dien in. De commissieleider keurt het goed.' }),
         open.map((b, k) => h('label', { class: 'vinkje', for: 'ib-' + b.id }, vinkjes[k], h('span', { class: 'groei' }, h('b', { text: b.reden }), h('span', { class: 'sub', text: `${KORT(b.datum)} · ${b.prijs} blaker${Number(b.prijs) === 1 ? '' : 's'}` })))),
+        open.length > 1 ? h('button', { class: 'knop stil klein-knop', type: 'button', text: 'Alles aanvinken', onclick: () => vinkjes.forEach((v) => { v.checked = true; }) }) : null,
         h('label', { class: 'knop rand fotoknop', for: 'ib-foto' }, svg(ICOON.camera), ' Foto maken of kiezen'), foto, voorbeeld,
         h('label', { class: 'veld', for: 'ib-opm' }, 'Opmerking (optioneel)', opm),
         h('button', { class: 'knop', text: 'Indienen', onclick: async (e) => {
@@ -962,7 +969,7 @@
       } catch (e) { melding(e.message); }
     };
     const blokken = [];
-    blokken.push(h('p', { class: 'klein uitleg', text: 'Voor de eerlijkheid ziet iedereen alle indieningen, de foto’s en wie er besliste. Niemand beoordeelt zijn eigen indiening (behalve als er maar één commissieleider is; dat staat er dan bij). Bij elke indiening en beoordeling krijgt het hele team een melding.' }));
+    blokken.push(h('p', { class: 'klein uitleg', text: 'Iedereen ziet alle indieningen, de foto’s en wie er besliste.' }));
     if (!groepen.length) blokken.push(kaart({}, kaartKop('Open indieningen'), h('p', { class: 'status-goed', text: '✅ Niets open.' })));
     for (const g of groepen) {
       const redenVeld = h('input', { type: 'text', maxlength: 200, placeholder: 'Waarom afgekeurd? (verplicht)', 'aria-label': 'Reden van afkeuren' });
