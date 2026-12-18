@@ -1,5 +1,6 @@
-// Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens).
-const VERSIE = 'r1-shell-v2';
+// Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens)
+// en laat pushmeldingen zien.
+const VERSIE = 'r1-shell-v3';
 const BESTANDEN = ['./', 'index.html', 'css/site.css', 'js/app.js', 'js/config.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
@@ -19,4 +20,23 @@ self.addEventListener('fetch', (e) => {
     if (r.ok) { const kopie = r.clone(); caches.open(VERSIE).then((c) => c.put(e.request, kopie)); }
     return r;
   }).catch(() => caches.match(e.request).then((r) => r || caches.match('index.html'))));
+});
+
+// Pushmelding tonen. De inhoud komt van onze eigen functie 'meldingen'.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = { tekst: e.data ? e.data.text() : '' }; }
+  const url = typeof m.url === 'string' && m.url.startsWith(self.registration.scope) ? m.url : self.registration.scope;
+  e.waitUntil(self.registration.showNotification(m.titel || 'Ruinen 1', {
+    body: m.tekst || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: m.tag || undefined, data: { url },
+  }));
+});
+// Tikken op de melding: open (of focus) de site op de juiste pagina
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lijst) => {
+    for (const c of lijst) if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(url); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });
