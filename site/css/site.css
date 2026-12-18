@@ -305,35 +305,69 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 .kaart.rij { flex-direction: row; align-items: center; padding: 14px 16px; border-bottom: 0; text-decoration: none; color: inherit; }
 .kaart.rij .sub { display: block; }
 
+/* Donker: automatisch (systeem) tenzij 'licht' gekozen, of altijd bij 'donker' (keuze in Mijn instellingen) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-thema="licht"]) {
     --navy: #1B2338; --navy-licht: #AEB9D6; --blauw: #7FA2FF; --blauw-licht: #22305A;
     --grond: #0E1320; --kaart: #182033; --tekst: #E6EAF3; --stil: #9BA5BB; --lijn: #283149; --rand: #3A4560;
     --rood: #FF7A6E; --groen: #4CC38A; color-scheme: dark;
   }
-  input[type=text], input[type=email], input[type=number], input[type=time], input[type=date], select, textarea,
-  .chip, .knop.stil, .knop.rand, .knop.gevaar, .knop.wit, .tabbalk { background: #121929; color: var(--tekst); }
-  .tabbalk { border-top-color: var(--lijn); }
-  .knop { color: #0E1320; }
-  .knop.stil, .knop.gevaar, .knop.rand { color: var(--tekst); }
-  .knop.wit { background: var(--blauw); color: #0E1320; }
-  .kaart.donker { background: #22305A; }
-  h2.titel, h2.tussenkop, .groot-verzamel, .winterstop { color: var(--tekst); }
-  .etiket { color: #C9D6FF; }
-  .etiket.rood, .etiket.uitkomst.V, .cijfer.uitslag.V { background: #3A1C1F; color: var(--rood); }
-  .etiket.groen, .etiket.uitkomst.W, .cijfer.uitslag.W, .goed { background: #15362A; color: var(--groen); }
-  .etiket.goud { background: #3A3015; color: #F2CF63; }
-  .waarschuwing, .storing { background: #3A2A12; color: #F5CF8E; border-color: #4A3516; }
-  .embleem { background: #2A3350; color: var(--tekst); }
-  .embleem.metlogo, .minilogo { background: #fff; }
-  .minilogo { border-radius: 50%; padding: 1px; }
-  .minilogo.leeg-logo { background: none; }
-  .kaart.motm { background: linear-gradient(135deg, #2E2A18, var(--kaart) 60%); }
-  .kaart.vandaag .label, .let-op { color: #F2CF63; }
-  .score { background: #2A3A6A; }
-  .melding { background: #E6EAF3; color: #0E1320; }
-  .status-let { color: #F2CF63; }
-  .stapnr.klaar { background: #15362A; }
-  .melding .ongedaan { color: #1F4FBF; }
-  .teller { color: #141B2D; }
+  :root:not([data-thema="licht"]) input[type=text], :root:not([data-thema="licht"]) input[type=email], :root:not([data-thema="licht"]) input[type=number], :root:not([data-thema="licht"]) input[type=time], :root:not([data-thema="licht"]) input[type=date], :root:not([data-thema="licht"]) select, :root:not([data-thema="licht"]) textarea, :root:not([data-thema="licht"]) .chip, :root:not([data-thema="licht"]) .knop.stil, :root:not([data-thema="licht"]) .knop.rand, :root:not([data-thema="licht"]) .knop.gevaar, :root:not([data-thema="licht"]) .knop.wit, :root:not([data-thema="licht"]) .tabbalk { background: #121929; color: var(--tekst); }
+  :root:not([data-thema="licht"]) .tabbalk { border-top-color: var(--lijn); }
+  :root:not([data-thema="licht"]) .knop { color: #0E1320; }
+  :root:not([data-thema="licht"]) .knop.stil, :root:not([data-thema="licht"]) .knop.gevaar, :root:not([data-thema="licht"]) .knop.rand { color: var(--tekst); }
+  :root:not([data-thema="licht"]) .knop.wit { background: var(--blauw); color: #0E1320; }
+  :root:not([data-thema="licht"]) .kaart.donker { background: #22305A; }
+  :root:not([data-thema="licht"]) h2.titel, :root:not([data-thema="licht"]) h2.tussenkop, :root:not([data-thema="licht"]) .groot-verzamel, :root:not([data-thema="licht"]) .winterstop { color: var(--tekst); }
+  :root:not([data-thema="licht"]) .etiket { color: #C9D6FF; }
+  :root:not([data-thema="licht"]) .etiket.rood, :root:not([data-thema="licht"]) .etiket.uitkomst.V, :root:not([data-thema="licht"]) .cijfer.uitslag.V { background: #3A1C1F; color: var(--rood); }
+  :root:not([data-thema="licht"]) .etiket.groen, :root:not([data-thema="licht"]) .etiket.uitkomst.W, :root:not([data-thema="licht"]) .cijfer.uitslag.W, :root:not([data-thema="licht"]) .goed { background: #15362A; color: var(--groen); }
+  :root:not([data-thema="licht"]) .etiket.goud { background: #3A3015; color: #F2CF63; }
+  :root:not([data-thema="licht"]) .waarschuwing, :root:not([data-thema="licht"]) .storing { background: #3A2A12; color: #F5CF8E; border-color: #4A3516; }
+  :root:not([data-thema="licht"]) .embleem { background: #2A3350; color: var(--tekst); }
+  :root:not([data-thema="licht"]) .embleem.metlogo, :root:not([data-thema="licht"]) .minilogo { background: #fff; }
+  :root:not([data-thema="licht"]) .minilogo { border-radius: 50%; padding: 1px; }
+  :root:not([data-thema="licht"]) .minilogo.leeg-logo { background: none; }
+  :root:not([data-thema="licht"]) .kaart.motm { background: linear-gradient(135deg, #2E2A18, var(--kaart) 60%); }
+  :root:not([data-thema="licht"]) .kaart.vandaag .label, :root:not([data-thema="licht"]) .let-op { color: #F2CF63; }
+  :root:not([data-thema="licht"]) .score { background: #2A3A6A; }
+  :root:not([data-thema="licht"]) .melding { background: #E6EAF3; color: #0E1320; }
+  :root:not([data-thema="licht"]) .status-let { color: #F2CF63; }
+  :root:not([data-thema="licht"]) .stapnr.klaar { background: #15362A; }
+  :root:not([data-thema="licht"]) .melding .ongedaan { color: #1F4FBF; }
+  :root:not([data-thema="licht"]) .teller { color: #141B2D; }
 }
+:root[data-thema="donker"] {
+    --navy: #1B2338; --navy-licht: #AEB9D6; --blauw: #7FA2FF; --blauw-licht: #22305A;
+    --grond: #0E1320; --kaart: #182033; --tekst: #E6EAF3; --stil: #9BA5BB; --lijn: #283149; --rand: #3A4560;
+    --rood: #FF7A6E; --groen: #4CC38A; color-scheme: dark;
+  }
+:root[data-thema="donker"] input[type=text], :root[data-thema="donker"] input[type=email], :root[data-thema="donker"] input[type=number], :root[data-thema="donker"] input[type=time], :root[data-thema="donker"] input[type=date], :root[data-thema="donker"] select, :root[data-thema="donker"] textarea, :root[data-thema="donker"] .chip, :root[data-thema="donker"] .knop.stil, :root[data-thema="donker"] .knop.rand, :root[data-thema="donker"] .knop.gevaar, :root[data-thema="donker"] .knop.wit, :root[data-thema="donker"] .tabbalk { background: #121929; color: var(--tekst); }
+:root[data-thema="donker"] .tabbalk { border-top-color: var(--lijn); }
+:root[data-thema="donker"] .knop { color: #0E1320; }
+:root[data-thema="donker"] .knop.stil, :root[data-thema="donker"] .knop.gevaar, :root[data-thema="donker"] .knop.rand { color: var(--tekst); }
+:root[data-thema="donker"] .knop.wit { background: var(--blauw); color: #0E1320; }
+:root[data-thema="donker"] .kaart.donker { background: #22305A; }
+:root[data-thema="donker"] h2.titel, :root[data-thema="donker"] h2.tussenkop, :root[data-thema="donker"] .groot-verzamel, :root[data-thema="donker"] .winterstop { color: var(--tekst); }
+:root[data-thema="donker"] .etiket { color: #C9D6FF; }
+:root[data-thema="donker"] .etiket.rood, :root[data-thema="donker"] .etiket.uitkomst.V, :root[data-thema="donker"] .cijfer.uitslag.V { background: #3A1C1F; color: var(--rood); }
+:root[data-thema="donker"] .etiket.groen, :root[data-thema="donker"] .etiket.uitkomst.W, :root[data-thema="donker"] .cijfer.uitslag.W, :root[data-thema="donker"] .goed { background: #15362A; color: var(--groen); }
+:root[data-thema="donker"] .etiket.goud { background: #3A3015; color: #F2CF63; }
+:root[data-thema="donker"] .waarschuwing, :root[data-thema="donker"] .storing { background: #3A2A12; color: #F5CF8E; border-color: #4A3516; }
+:root[data-thema="donker"] .embleem { background: #2A3350; color: var(--tekst); }
+:root[data-thema="donker"] .embleem.metlogo, :root[data-thema="donker"] .minilogo { background: #fff; }
+:root[data-thema="donker"] .minilogo { border-radius: 50%; padding: 1px; }
+:root[data-thema="donker"] .minilogo.leeg-logo { background: none; }
+:root[data-thema="donker"] .kaart.motm { background: linear-gradient(135deg, #2E2A18, var(--kaart) 60%); }
+:root[data-thema="donker"] .kaart.vandaag .label, :root[data-thema="donker"] .let-op { color: #F2CF63; }
+:root[data-thema="donker"] .score { background: #2A3A6A; }
+:root[data-thema="donker"] .melding { background: #E6EAF3; color: #0E1320; }
+:root[data-thema="donker"] .status-let { color: #F2CF63; }
+:root[data-thema="donker"] .stapnr.klaar { background: #15362A; }
+:root[data-thema="donker"] .melding .ongedaan { color: #1F4FBF; }
+:root[data-thema="donker"] .teller { color: #141B2D; }
+
+/* Gekozen keuzeknop (ook in donker) */
+.keuze .chip[aria-pressed="true"] { background: var(--blauw) !important; border-color: var(--blauw) !important; color: #fff !important; }
+@media (prefers-color-scheme: dark) { :root:not([data-thema="licht"]) .keuze .chip[aria-pressed="true"] { color: #0E1320 !important; } }
+:root[data-thema="donker"] .keuze .chip[aria-pressed="true"] { color: #0E1320 !important; }

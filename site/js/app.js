@@ -818,6 +818,7 @@
     const blokken = [
       h('p', { class: 'klein uitleg', text: 'Meldingen en de app gelden per telefoon. Wachtwoord, verjaardag en account gelden overal.' }),
       kaart({}, kaartKop('App op dit apparaat'), status(alsApp(), alsApp() ? 'Geïnstalleerd' : 'Nog niet op je beginscherm'), alsApp() ? null : h('a', { class: 'knop rand', href: '#/app', text: 'Hoe installeer ik de app?' })),
+      blokWeergave(),
       await blokMeldingen(),
       blokWachtwoord(),
     ];
@@ -849,6 +850,19 @@
       h('p', { class: 'klein', text: `Ingelogd als ${st.profiel.email} · rol: ${ROLNAAM[st.profiel.rol] || st.profiel.rol}` }),
       h('button', { class: 'knop stil', text: 'Uitloggen', onclick: uitloggen })));
     return blokken;
+  }
+  // Weergave: automatisch (systeem), licht of donker; per apparaat bewaard
+  function blokWeergave() {
+    const nu = lees('r1-thema') || 'auto';
+    const kies = (t) => {
+      if (t === 'auto') { try { localStorage.removeItem('r1-thema'); } catch { /* */ } document.documentElement.removeAttribute('data-thema'); }
+      else { bewaar('r1-thema', t); document.documentElement.setAttribute('data-thema', t); }
+      toon();
+    };
+    return kaart({}, kaartKop('Weergave'),
+      h('div', { class: 'keuze', role: 'group', 'aria-label': 'Weergave' }, [['auto', 'Automatisch'], ['licht', '☀️ Licht'], ['donker', '🌙 Donker']]
+        .map(([t, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(nu === t), text: l, onclick: () => kies(t) }))),
+      h('p', { class: 'klein', text: 'Automatisch volgt de instelling van je telefoon.' }));
   }
   const ROLNAAM = { teamlid: 'Teamlid', trainer: 'Trainer / aanvoerder', beheerder: 'Beheerder' };
 
