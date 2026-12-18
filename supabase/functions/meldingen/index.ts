@@ -2,6 +2,7 @@
 //   { actie: 'ronde' }               elk uur (pg_cron): kratje/hapjes de avond ervoor, aanmelden twee dagen ervoor
 //   { actie: 'training', id }        training afgelast of verplaatst
 //   { actie: 'wedstrijd', id }       wedstrijd afgelast of aftrap verschoven
+//   { actie: 'rooster', tekst }      meerdere trainingen tegelijk aangepast (één seintje)
 //   { actie: 'test' }                testmelding naar je eigen telefoon(s); met je eigen inlog
 // Alleen met het ophaalgeheim, behalve 'test'. Elke melding gaat hooguit één keer uit (tabel intern.verstuurd).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -155,6 +156,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'ronde') return antwoord({ ok: true, verslag: await ronde() });
     if (body.actie === 'training' && body.id) return antwoord({ ok: true, verstuurd: await training(body.id) });
     if (body.actie === 'wedstrijd' && body.id) return antwoord({ ok: true, verstuurd: await wedstrijd(body.id) });
+    if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
     if (body.actie === 'sleutel') { await sleutels(); return antwoord({ ok: true }); }
     return antwoord({ fout: 'onbekende actie' }, 400);
   } catch (e) {
