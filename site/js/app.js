@@ -2388,8 +2388,15 @@
     return [
       kaart({}, [['#/instellingen', '⚙️ Mijn instellingen', 'Meldingen, wachtwoord, account'], ['#/berichten', 'Meldingen', 'Alles wat de app je stuurde'],
         ...(alsApp() ? [] : [['#/app', 'Op je beginscherm', 'Blakers als eigen app']])].map(rij)),
-      kaart({}, rij(['../', '⚽ Naar de teamsite', 'Programma, stand, statistieken'])),
+      isBeheerder() ? kaart({}, rij(['#/beheer', 'Beheer', 'Teamleden, toegang en commissieleider, spelerslijst'])) : null,
     ];
+  }
+  function paginaBlakerBeheer() {
+    if (!isBeheerder()) return paginaInloggen();
+    const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }));
+    return [kaart({}, kaartKop('Beheer'), [['#/beheer/toegang', 'Teamleden en toegang', 'uitnodigen, aanvragen, commissieleider aanwijzen'],
+      ['#/beheer/spelers', 'Spelerslijst', 'namen van spelers (voor blakers)'], ['#/beheer/logboek', 'Logboek', 'wie wijzigde wat']].map(rij)),
+      h('p', { class: 'klein uitleg', text: 'Blakers en regels beheert de commissieleider, niet de beheerder.' })];
   }
 
   // ---------- Wachtwoord (naast inloggen met een code) ----------
@@ -2438,6 +2445,8 @@
     [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^(indieningen|beoordelen)$/, paginaBeoordelen, 'Indieningen'],
     [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
     [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
+    [/^beheer$/, paginaBlakerBeheer, 'Beheer'], [/^beheer\/toegang$/, paginaToegang, 'Teamleden en toegang'], [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'],
+    [/^beheer[/]logboek$/, paginaLogboek, 'Logboek'],
   ];
   let bezig = 0;
   async function toon() {

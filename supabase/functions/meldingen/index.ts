@@ -89,6 +89,9 @@ async function ronde() {
     .gte('aftrap', nu.toISOString()).lte('aftrap', new Date(nu.getTime() + 4 * 864e5).toISOString());
   const verslag: string[] = [];
   if (uur >= 4 && await eersteKeer(`opruimen:${vandaag}`)) verslag.push(`foto's opgeruimd: ${await opruimen()}`);
+  // Alleen de blakers-omgeving in gebruik: geen herinneringen, takenlijst of storingsmeldingen van de teamsite
+  const { data: ab } = await db.from('instellingen').select('waarde').eq('sleutel', 'alleen_blakers').maybeSingle();
+  if (ab?.waarde === true) { verslag.push('alleen blakers'); return verslag; }
   for (const w of ws ?? []) {
     const aftrap = new Date(w.aftrap);
     const datum = lokaleDatum(aftrap);
