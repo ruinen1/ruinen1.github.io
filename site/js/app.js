@@ -142,8 +142,11 @@
   async function laadTeBeoordelen() {
     const rij = isTeamlid() ? (await vraag(sb.from('blaker_indieningen').select('id,foto_pad,speler_id').eq('status', 'ingediend')).catch(() => [])) : [];
     st.openIndieningen = new Set(rij.map((x) => x.foto_pad || x.id)).size;   // één foto = één indiening
-    st.teBeoordelen = isCommissie() ? new Set(rij.filter((x) => x.speler_id !== st.profiel?.speler_id).map((x) => x.foto_pad || x.id)).size : 0;
+    st.leiders = isCommissie() ? Number(await vraag(sb.rpc('aantal_commissieleiders')).catch(() => 2)) : 2;
+    st.teBeoordelen = isCommissie() ? new Set(rij.filter((x) => enigeLeider() || x.speler_id !== st.profiel?.speler_id).map((x) => x.foto_pad || x.id)).size : 0;
   }
+  // Is er maar één commissieleider? Dan mag die (zichtbaar) zijn eigen zaken afhandelen.
+  const enigeLeider = () => isCommissie() && st.leiders === 1;
   async function laadBerichten() {
     st.berichten = await vraag(sb.from('berichten').select('*').order('op', { ascending: false }).limit(40)).catch(() => []);
   }
@@ -433,8 +436,8 @@
             h('b', { text: `${spelerNaam(z.speler_id)}: ${b.reden || 'blaker'}` }),
             h('p', { class: 'klein', text: `“${z.reden}” · ${KORT(z.ingediend_op)}${b.gegeven_door ? ' · gegeven door ' + b.gegeven_door : ''}` }),
             !isCommissie() ? h('p', { class: 'klein', text: '⏳ Wacht op de commissieleider' })
-              : eigen || zelfGegeven ? h('p', { class: 'klein let-op', text: eigen ? 'Je eigen bezwaar: een andere commissieleider beslist.' : 'Je gaf deze blaker zelf: een andere commissieleider beslist.' })
-              : [tl, h('div', { class: 'knoppen' }, h('button', { class: 'knop', text: 'Toekennen (blaker vervalt)', onclick: () => beslis(true) }), h('button', { class: 'knop stil', text: 'Afwijzen', onclick: () => beslis(false) }))]);
+              : (eigen || zelfGegeven) && !enigeLeider() ? h('p', { class: 'klein let-op', text: eigen ? 'Je eigen bezwaar: een andere commissieleider beslist.' : 'Je gaf deze blaker zelf: een andere commissieleider beslist.' })
+              : [(eigen || zelfGegeven) ? h('p', { class: 'klein let-op', text: 'Je bent hier zelf bij betrokken. Omdat je de enige commissieleider bent, mag je toch beslissen; dat is voor iedereen zichtbaar.' }) : null, tl, h('div', { class: 'knoppen' }, h('button', { class: 'knop', text: 'Toekennen (blaker vervalt)', onclick: () => beslis(true) }), h('button', { class: 'knop stil', text: 'Afwijzen', onclick: () => beslis(false) }))]);
         }),
         recentZ.map((z) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: `${spelerNaam(z.speler_id)}: ${blakerVan(z).reden || 'blaker'}` }),
           h('span', { class: 'sub', text: `${z.status === 'toegekend' ? 'toegekend' : 'afgewezen'} door ${z.beslist_door_naam || 'commissieleider'}${z.toelichting ? ' · “' + z.toelichting + '”' : ''}` })),
@@ -801,7 +804,7 @@
       } catch (e) { melding(e.message); }
     };
     const blokken = [];
-    blokken.push(h('p', { class: 'klein uitleg', text: 'Voor de eerlijkheid ziet iedereen alle indieningen, de foto’s en wie er besliste. Niemand beoordeelt zijn eigen indiening. Bij elke indiening en beoordeling krijgt het hele team een melding.' }));
+    blokken.push(h('p', { class: 'klein uitleg', text: 'Voor de eerlijkheid ziet iedereen alle indieningen, de foto’s en wie er besliste. Niemand beoordeelt zijn eigen indiening (behalve als er maar één commissieleider is; dat staat er dan bij). Bij elke indiening en beoordeling krijgt het hele team een melding.' }));
     if (!groepen.length) blokken.push(kaart({}, kaartKop('Open indieningen'), h('p', { class: 'status-goed', text: '✅ Niets open.' })));
     for (const g of groepen) {
       const redenVeld = h('input', { type: 'text', maxlength: 200, placeholder: 'Waarom afgekeurd? (verplicht)', 'aria-label': 'Reden van afkeuren' });
@@ -812,8 +815,9 @@
         g.items.map((i) => h('p', { class: 'klein', text: '• ' + reden(i.blaker_id) })),
         g.items[0].opmerking ? h('p', { text: `“${g.items[0].opmerking}”` }) : null,
         !isCommissie() ? h('p', { class: 'klein', text: '⏳ Wacht op de commissieleider' })
-          : g.speler === st.profiel?.speler_id ? h('p', { class: 'klein let-op', text: 'Dit is je eigen indiening: een andere commissieleider moet hem beoordelen.' })
-          : [h('div', { class: 'knoppen' },
+          : g.speler === st.profiel?.speler_id && !enigeLeider() ? h('p', { class: 'klein let-op', text: 'Dit is je eigen indiening: een andere commissieleider moet hem beoordelen.' })
+          : [g.speler === st.profiel?.speler_id ? h('p', { class: 'klein let-op', text: 'Je eigen indiening. Omdat je de enige commissieleider bent, mag je hem zelf beoordelen; dat is voor iedereen zichtbaar.' }) : null,
+            h('div', { class: 'knoppen' },
             h('button', { class: 'knop', text: g.items.length > 1 ? `Goedkeuren (${g.items.length})` : 'Goedkeuren', onclick: () => beoordeel(g, true) }),
             h('button', { class: 'knop stil', text: 'Afkeuren…', onclick: () => { afkeur.hidden = false; redenVeld.focus(); } })), afkeur]));
     }
@@ -840,7 +844,7 @@
     const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }));
     return [kaart({}, kaartKop('Beheer'), [['#/beheer/toegang', 'Teamleden en toegang', 'uitnodigen, aanvragen, commissieleider aanwijzen'],
       ['#/beheer/spelers', 'Spelerslijst', 'namen van spelers (voor blakers)'], ['#/beheer/logboek', 'Logboek', 'wie wijzigde wat']].map(rij)),
-      leiders.length < 2 ? h('p', { class: 'waarschuwing', text: leiders.length ? 'Er is maar één commissieleider. Wijs er nog een aan: niemand mag zijn eigen indiening of bezwaar beoordelen, dus zonder tweede commissieleider blijven die liggen.' : 'Er is nog geen commissieleider. Wijs er minstens twee aan bij Teamleden en toegang.' }) : null,
+      leiders.length < 2 ? h('p', { class: 'waarschuwing', text: leiders.length ? 'Er is maar één commissieleider. Die mag daarom ook zijn eigen indieningen en bezwaren afhandelen (zichtbaar voor iedereen). Wijs een tweede aan als je dat liever niet hebt.' : 'Er is nog geen commissieleider. Wijs er minstens twee aan bij Teamleden en toegang.' }) : null,
       h('p', { class: 'klein uitleg', text: 'Blakers en regels beheert de commissieleider, niet de beheerder.' })];
   }
 
