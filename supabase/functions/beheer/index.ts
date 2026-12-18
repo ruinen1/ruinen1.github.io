@@ -20,7 +20,7 @@ const geldigEmail = (e: unknown): e is string => typeof e === 'string' && /^[^@\
 
 const GEEN_EIGENAAR = 'Dit account is eigenaar en kan alleen door een eigenaar worden aangepast';
 
-async function uitnodigen(email: string, rol: 'teamlid' | 'beheerder', door: string, doorEigenaar: boolean) {
+async function uitnodigen(email: string, rol: 'teamlid' | 'trainer' | 'beheerder', door: string, doorEigenaar: boolean) {
   email = email.trim().toLowerCase();
   const { data: bestaand } = await db.from('profielen').select('id,eigenaar,rol,status').eq('email', email).maybeSingle();
   if (bestaand?.eigenaar && !doorEigenaar && (bestaand.rol !== rol || bestaand.status !== 'actief')) throw new Error(GEEN_EIGENAAR);
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     const { actie, email, rol, id } = await req.json();
     if (actie === 'uitnodigen') {
       if (!geldigEmail(email)) return antwoord({ fout: 'Ongeldig e-mailadres' }, 400);
-      return antwoord({ ok: await uitnodigen(email, rol === 'beheerder' ? 'beheerder' : 'teamlid', door, doorEigenaar) });
+      return antwoord({ ok: await uitnodigen(email, rol === 'beheerder' || rol === 'trainer' ? rol : 'teamlid', door, doorEigenaar) });
     }
     if (actie === 'goedkeuren' || actie === 'afwijzen') {
       const { data: a } = await db.from('toegangsaanvragen').select('*').eq('id', id).eq('status', 'open').maybeSingle();

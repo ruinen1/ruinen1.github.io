@@ -3,7 +3,9 @@
 //   { actie: 'training', id }        training afgelast of verplaatst
 //   { actie: 'wedstrijd', id }       wedstrijd afgelast of aftrap verschoven
 //   { actie: 'rooster', tekst }      meerdere trainingen tegelijk aangepast (één seintje)
+//   { actie: 'mededeling', id }      mededeling van de trainer of beheerder
 //   { actie: 'test' }                testmelding naar je eigen telefoon(s); met je eigen inlog
+// Elk bericht komt ook in de berichtenlijst in de app (belletje), ook voor wie geen pushmeldingen heeft.
 // Alleen met het ophaalgeheim, behalve 'test'. Elke melding gaat hooguit één keer uit (tabel intern.verstuurd).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
@@ -40,8 +42,12 @@ async function eersteKeer(sleutel: string) {
   return data === true;
 }
 
-type Bericht = { titel: string; tekst: string; url?: string; tag?: string };
+type Bericht = { titel: string; tekst: string; url?: string; tag?: string; acties?: { action: string; title: string }[] };
 async function stuur(profielen: string[] | null, soort: string, b: Bericht) {
+  // Altijd in de berichtenlijst van de app
+  if (!profielen || profielen.length) {
+    await db.from('berichten').insert({ titel: b.titel.slice(0, 120), tekst: b.tekst.slice(0, 400), url: b.url ?? SITE, ontvangers: profielen });
+  }
   await sleutels();
   let q = db.from('push_abonnementen').select('*').contains('soorten', [soort]);
   if (profielen) { if (!profielen.length) return 0; q = q.in('profiel_id', profielen); }
@@ -55,7 +61,7 @@ async function stuur(profielen: string[] | null, soort: string, b: Bericht) {
     if (!mag.has(a.profiel_id)) continue;
     try {
       await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } },
-        JSON.stringify({ titel: b.titel, tekst: b.tekst, url: b.url ?? SITE, tag: b.tag }), { TTL: 6 * 3600, urgency: 'normal' });
+        JSON.stringify({ titel: b.titel, tekst: b.tekst, url: b.url ?? SITE, tag: b.tag, acties: b.acties }), { TTL: 6 * 3600, urgency: 'normal' });
       n++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
@@ -111,11 +117,39 @@ async function ronde() {
       const n = await stuur(await profielenVan(nog), 'aanmelden', {
         titel: `Ben je er ${fmt(aftrap, { weekday: 'long' })} bij?`,
         tekst: `${w.thuisteam} – ${w.uitteam}, ${dag(aftrap)}${w.tijd_bekend ? ' om ' + tijd(aftrap) : ''}. Tik om je aan of af te melden.`,
-        url: SITE + '#/', tag: `aanmelden-${w.id}` });
+        url: SITE + '#/w/' + w.id, tag: `aanmelden-${w.id}`,
+        acties: [{ action: 'ja', title: '✅ Ik ben erbij' }, { action: 'nee', title: '❌ Kan niet' }] });
       verslag.push(`aanmelden ${tegen}: ${n}`);
     }
   }
+  // Dagelijks om 19 uur: dringende beheertaken naar beheerders en trainers
+  if (uur >= 19 && await eersteKeer(`taken:${vandaag}`)) {
+    const { data: dringend } = await db.rpc('dringende_taken');
+    if (dringend?.length) {
+      const { data: staf } = await db.from('profielen').select('id').in('rol', ['beheerder', 'trainer']).eq('status', 'actief');
+      const n = await stuur((staf ?? []).map((p) => p.id), 'beheer', {
+        titel: `🗒️ ${dringend.length} beheertaak${dringend.length === 1 ? '' : 'en'} openstaand`,
+        tekst: dringend.slice(0, 3).map((x: { titel: string }) => x.titel).join(' · '), url: SITE + '#/beheer', tag: 'beheertaken' });
+      verslag.push(`beheertaken: ${n}`);
+    }
+  }
+  // Storing in het ophalen: eigenaar(s) krijgen één keer per dag een seintje
+  const { data: status } = await db.from('sitestatus').select('*').maybeSingle();
+  const oud = !status?.laatst_gelukt || Date.now() - new Date(status.laatst_gelukt).getTime() > 36 * 3600e3;
+  if (uur >= 8 && (status?.storing || oud) && await eersteKeer(`storing:${vandaag}`)) {
+    const { data: eigenaren } = await db.from('profielen').select('id').eq('eigenaar', true).eq('status', 'actief');
+    const n = await stuur((eigenaren ?? []).map((p) => p.id), 'beheer', {
+      titel: '⚠️ Uitslagen en stand worden niet bijgewerkt',
+      tekst: status?.storing || 'Het ophalen is al meer dan 36 uur niet gelukt. Kijk bij Beheer → Systeemstatus.', url: SITE + '#/beheer/status', tag: 'storing' });
+    verslag.push(`storing: ${n}`);
+  }
   return verslag;
+}
+
+async function mededeling(id: string) {
+  const { data: m } = await db.from('mededelingen').select('*').eq('id', id).maybeSingle();
+  if (!m || !await eersteKeer(`mededeling:${id}`)) return 0;
+  return stuur(null, 'mededeling', { titel: '📌 Mededeling', tekst: m.tekst, url: SITE + '#/', tag: `mededeling-${id}` });
 }
 
 async function training(id: string) {
@@ -156,6 +190,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'ronde') return antwoord({ ok: true, verslag: await ronde() });
     if (body.actie === 'training' && body.id) return antwoord({ ok: true, verstuurd: await training(body.id) });
     if (body.actie === 'wedstrijd' && body.id) return antwoord({ ok: true, verstuurd: await wedstrijd(body.id) });
+    if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });
     if (body.actie === 'sleutel') { await sleutels(); return antwoord({ ok: true }); }
     return antwoord({ fout: 'onbekende actie' }, 400);
