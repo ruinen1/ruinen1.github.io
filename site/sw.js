@@ -1,6 +1,6 @@
 // Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens)
 // en laat pushmeldingen zien.
-const VERSIE = 'r1-shell-v8';
+const VERSIE = 'r1-shell-v9';
 const BESTANDEN = ['./', 'index.html', 'blakers/', 'blakers/manifest.webmanifest', 'blakers/icons/blakers-192.png', 'css/site.css', 'js/app.js', 'js/config.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
@@ -28,7 +28,7 @@ self.addEventListener('push', (e) => {
   try { m = e.data ? e.data.json() : {}; } catch { m = { tekst: e.data ? e.data.text() : '' }; }
   const url = typeof m.url === 'string' && m.url.startsWith(self.registration.scope) ? m.url : self.registration.scope;
   e.waitUntil(self.registration.showNotification(m.titel || 'Ruinen 1', {
-    body: m.tekst || '', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: m.tag || undefined, data: { url },
+    body: m.tekst || '', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', tag: m.tag || undefined, data: { url },
     // Snelle knoppen (bijv. ✅ Ik ben erbij / ❌ Kan niet); alleen bekende acties
     actions: Array.isArray(m.acties) ? m.acties.filter((x) => ['ja', 'nee', 'goed', 'af'].includes(x?.action)).slice(0, 2).map((x) => ({ action: x.action, title: String(x.title).slice(0, 30) })) : [],
   }));

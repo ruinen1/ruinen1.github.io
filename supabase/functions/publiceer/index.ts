@@ -23,6 +23,22 @@ async function gh(pad: string, methode = 'GET', body?: unknown) {
   return j;
 }
 
+// Meldingsicoon (badge): wit silhouet van een bierpul op transparant; Android gebruikt alleen de vorm
+function badgeIcoon(z: number) {
+  const W = 96, img = new Image(W, W).fill(0x00000000), WIT = Image.rgbaToColor(255, 255, 255, 255), LEEG = 0x00000000;
+  const vlak = (x0: number, y0: number, x1: number, y1: number, r: number, kleur: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dx = Math.max(x0 + r - x, 0, x - (x1 - r)), dy = Math.max(y0 + r - y, 0, y - (y1 - r));
+      if (dx * dx + dy * dy <= r * r) img.setPixelAt(x, y, kleur);
+    }
+  };
+  vlak(20, 30, 62, 88, 6, WIT);                       // glas
+  vlak(58, 42, 84, 76, 12, WIT); vlak(64, 50, 76, 68, 5, LEEG);   // oor
+  for (const [cx, cy, r] of [[28, 26, 11], [42, 21, 12], [56, 27, 10]]) img.drawCircle(cx, cy, r, WIT);   // schuim
+  for (const x of [32, 41, 50]) vlak(x, 46, x + 3, 80, 1, LEEG);   // strepen in het glas
+  return z === W ? img : img.resize(z, z);
+}
+
 // Blakers-icoon: het clubicoon met een amber achtergrond en een bierpul rechtsonder
 async function blakerIcoon(png: Uint8Array) {
   const img = await Image.decode(png) as Image;
@@ -77,6 +93,7 @@ Deno.serve(async (req) => {
       if (!r.ok) throw new Error('Basisicoon niet gevonden');
       const basis = await blakerIcoon(new Uint8Array(await r.arrayBuffer()));
       for (const [pad, grootte, maskable] of GEMAAKT) {
+        if (pad.includes('badge')) { gemaakt.push([pad, await badgeIcoon(grootte).encode(9)]); continue; }
         let img = basis.clone();
         if (maskable) { const m = new Image(512, 512).fill(Image.rgbaToColor(232, 180, 0, 255)); m.composite(img.resize(410, 410), 51, 51); img = m; }
         if (grootte !== 512) img = img.resize(grootte, grootte);
