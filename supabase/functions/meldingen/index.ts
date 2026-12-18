@@ -153,23 +153,31 @@ async function mededeling(id: string) {
   return stuur(null, 'mededeling', { titel: '📌 Mededeling', tekst: m.tekst, url: SITE + '#/', tag: `mededeling-${id}` });
 }
 
-// Blakers: nieuwe indiening -> commissie; beoordeling -> de speler zelf
+// Blakers: voor de transparantie krijgt het hele team een melding bij een nieuwe indiening,
+// een beoordeling en een gegeven blaker.
 const BLAKERS = SITE + 'blakers/';
 async function indiening(id: string) {
   const { data: i } = await db.from('blaker_indieningen').select('*, blakers(reden), spelers(naam)').eq('id', id).maybeSingle();
-  if (!i || i.status !== 'ingediend' || !await eersteKeer(`indiening:${id}`)) return 0;
-  const { data: c } = await db.from('profielen').select('id').eq('status', 'actief').or('rol.eq.beheerder,blakercommissie.eq.true');
-  const ontvangers = (c ?? []).map((p) => p.id).filter((x) => x !== i.door);
-  return stuur(ontvangers, 'blakers', { titel: '📸 Blaker ingediend', tekst: `${i.spelers?.naam ?? 'Iemand'} wil een blaker inlossen: ${i.blakers?.reden ?? ''}`.trim(), url: BLAKERS + '#/beoordelen', tag: `indiening-${id}` });
+  if (!i || i.status !== 'ingediend' || !await eersteKeer(`indiening:${i.foto_pad ?? id}`)) return 0;   // één melding per foto
+  const { data: alle } = await db.from('blaker_indieningen').select('blakers(reden)').eq('foto_pad', i.foto_pad ?? '').eq('status', 'ingediend');
+  const redenen = (alle?.length ? alle : [i]).map((x) => x.blakers?.reden).filter(Boolean).join(', ');
+  return stuur(null, 'blakers', { titel: '📸 Blaker ingediend', tekst: `${i.spelers?.naam ?? 'Iemand'} wil inlossen: ${redenen}. Bekijk de foto.`, url: BLAKERS + '#/indieningen', tag: `indiening-${id}` });
 }
 async function beoordeeld(id: string) {
-  const { data: i } = await db.from('blaker_indieningen').select('*, blakers(reden)').eq('id', id).maybeSingle();
-  if (!i || i.status === 'ingediend' || !await eersteKeer(`beoordeeld:${id}`)) return 0;
+  const { data: i } = await db.from('blaker_indieningen').select('*, blakers(reden), spelers(naam)').eq('id', id).maybeSingle();
+  if (!i || i.status === 'ingediend' || !await eersteKeer(`beoordeeld:${i.foto_pad ?? id}:${i.status}`)) return 0;
   const goed = i.status === 'goedgekeurd';
-  return stuur(await profielenVan([i.speler_id]), 'blakers', {
+  const wie = i.beoordeeld_door_naam ?? 'de commissieleider';
+  return stuur(null, 'blakers', {
     titel: goed ? '✅ Blaker ingelost' : '❌ Indiening afgekeurd',
-    tekst: goed ? `Goedgekeurd: ${i.blakers?.reden ?? 'je blaker'} is ingelost. Proost!` : `${i.blakers?.reden ?? 'Je blaker'}: ${i.reden ?? 'afgekeurd'}. Je kunt opnieuw indienen.`,
-    url: BLAKERS + '#/indienen', tag: `beoordeeld-${id}` });
+    tekst: goed ? `${i.spelers?.naam ?? 'Iemand'}: ${i.blakers?.reden ?? 'blaker'} is ingelost (goedgekeurd door ${wie}).`
+      : `${i.spelers?.naam ?? 'Iemand'}: ${i.blakers?.reden ?? 'blaker'} afgekeurd door ${wie}: ${i.reden ?? ''}`.trim(),
+    url: BLAKERS + '#/indieningen', tag: `beoordeeld-${id}` });
+}
+async function blaker(id: string) {
+  const { data: b } = await db.from('blakers').select('*, spelers(naam)').eq('id', id).maybeSingle();
+  if (!b || !await eersteKeer(`blaker:${id}`)) return 0;
+  return stuur(null, 'blakers', { titel: '🍺 Blaker gegeven', tekst: `${b.spelers?.naam ?? 'Iemand'}: ${b.reden}${b.gegeven_door ? ` (door ${b.gegeven_door})` : ''}.`, url: BLAKERS + '#/', tag: `blaker-${id}` });
 }
 // Foto's van beoordeelde indieningen na 60 dagen weghalen (zuinig met opslag)
 async function opruimen() {
@@ -220,6 +228,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'training' && body.id) return antwoord({ ok: true, verstuurd: await training(body.id) });
     if (body.actie === 'wedstrijd' && body.id) return antwoord({ ok: true, verstuurd: await wedstrijd(body.id) });
     if (body.actie === 'indiening' && body.id) return antwoord({ ok: true, verstuurd: await indiening(body.id) });
+    if (body.actie === 'blaker' && body.id) return antwoord({ ok: true, verstuurd: await blaker(body.id) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
     if (body.actie === 'mededeling' && body.id) return antwoord({ ok: true, verstuurd: await mededeling(body.id) });
     if (body.actie === 'rooster' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'training', { titel: '🕒 Trainingen aangepast', tekst: body.tekst.slice(0, 300), url: SITE + '#/trainingen', tag: 'rooster' }) });

@@ -44,7 +44,7 @@ def antwoord(route):
                 'afmeldredenen': [dict(wedstrijd_id=F['wedstrijden'][3]['id'], speler_id=F['spelers'][1]['id'], reden='Bruiloft')],
                 'push_abonnementen': [], 'motm_stemmen': [],
                 'blaker_indieningen': [dict(id='i1', blaker_id='b1', speler_id=F['spelers'][0]['id'], door=UID, foto_pad='u/f.jpg', opmerking='Dienblad na de wedstrijd', status='ingediend', reden=None, ingediend_op='2026-12-18T10:00:00+00:00', beoordeeld_op=None),
-                                       dict(id='i2', blaker_id='b2', speler_id=F['spelers'][5]['id'], door=UID, foto_pad=None, opmerking=None, status='afgekeurd', reden='Geen bier op de foto', ingediend_op='2026-12-10T10:00:00+00:00', beoordeeld_op='2026-12-11T10:00:00+00:00')],
+                                       dict(id='i2', blaker_id='b2', speler_id=F['spelers'][5]['id'], door=UID, foto_pad=None, opmerking=None, status='afgekeurd', reden='Geen bier op de foto', ingediend_op='2026-12-10T10:00:00+00:00', beoordeeld_op='2026-12-11T10:00:00+00:00', beoordeeld_door_naam='Speler Een')],
                 'berichten': [dict(id=2, titel='Training afgelast', tekst='Woensdag geen training', url='http://127.0.0.1:8000/#/trainingen', op='2026-12-18T10:00:00+00:00'), dict(id=1, titel='Kratje bier', tekst='Jij neemt morgen het kratje mee', url=None, op='2026-12-10T18:00:00+00:00')],
                 'mededelingen': [dict(id=1, tekst='Zaterdag na de wedstrijd barbecue', door=UID, geplaatst_op='2026-12-17T10:00:00+00:00', tot='2026-12-30', push=True)],
                 'trainingsrust': [dict(id=1, van='2026-12-19', tot='2027-01-04', omschrijving='Kerstvakantie')], 'toegangsaanvragen': [],

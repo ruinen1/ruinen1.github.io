@@ -181,7 +181,7 @@
   const isTeamlid = () => st.profiel?.status === 'actief';
   const isBeheerder = () => isTeamlid() && st.profiel?.rol === 'beheerder';
   // Staf = beheerder of trainer/aanvoerder: mag trainingen, uitslagen, opstellingen en het kratje bijwerken
-  const isCommissie = () => isTeamlid() && (st.profiel?.rol === 'beheerder' || !!st.profiel?.blakercommissie);
+  const isCommissie = () => isTeamlid() && !!st.profiel?.blakercommissie;   // commissieleider: alleen via het vinkje, niet via de rol
   const isStaf = () => isTeamlid() && ['beheerder', 'trainer'].includes(st.profiel?.rol);
 
   async function laadGebruiker() {
@@ -206,11 +206,12 @@
   async function laadTaken() {
     st.taken = isStaf() ? await vraag(sb.rpc('beheer_taken')).catch(() => []) : [];
     st.taken = Array.isArray(st.taken) ? st.taken : [];
-    if (st.teBeoordelen && isStaf()) st.taken.unshift({ prio: 1, soort: 'blakers', titel: `${st.teBeoordelen} blaker-indiening(en) beoordelen`, sub: 'met foto', link: 'blakers/#/beoordelen' });
+    if (st.teBeoordelen && isStaf()) st.taken.unshift({ prio: 1, soort: 'blakers', titel: `${st.teBeoordelen} blaker-indiening(en) beoordelen`, sub: 'met foto', link: 'blakers/#/indieningen' });
   }
   async function laadTeBeoordelen() {
-    st.teBeoordelen = isCommissie() ? (await vraag(sb.from('blaker_indieningen').select('id,foto_pad').eq('status', 'ingediend')).catch(() => [])) : [];
-    st.teBeoordelen = new Set(st.teBeoordelen.map((x) => x.foto_pad || x.id)).size;   // één foto = één indiening
+    const rij = isTeamlid() ? (await vraag(sb.from('blaker_indieningen').select('id,foto_pad,speler_id').eq('status', 'ingediend')).catch(() => [])) : [];
+    st.openIndieningen = new Set(rij.map((x) => x.foto_pad || x.id)).size;   // één foto = één indiening
+    st.teBeoordelen = isCommissie() ? new Set(rij.filter((x) => x.speler_id !== st.profiel?.speler_id).map((x) => x.foto_pad || x.id)).size : 0;
   }
   async function laadBerichten() {
     st.berichten = await vraag(sb.from('berichten').select('*').order('op', { ascending: false }).limit(40)).catch(() => []);
@@ -319,8 +320,9 @@
   }
   function tekenTabbalk(route) {
     if (BLAKERMODUS) {
-      const items = isTeamlid() ? [['#/', 'Stand', ICOON.stand], ['#/indienen', 'Indienen', ICOON.camera], ['#/statuten', 'Regels', ICOON.programma]] : [['#/', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]];
-      if (isCommissie()) items.push(['#/beoordelen', 'Beoordelen', ICOON.vink, st.teBeoordelen]);
+      const items = isTeamlid() ? [['#/', 'Stand', ICOON.stand], ['#/indienen', 'Indienen', ICOON.camera],
+        ['#/indieningen', isCommissie() ? 'Beoordelen' : 'Indieningen', ICOON.vink, isCommissie() ? st.teBeoordelen : st.openIndieningen], ['#/statuten', 'Regels', ICOON.programma]]
+        : [['#/', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]];
       if (isTeamlid()) items.push(['#/meer', 'Meer', ICOON.meer]);
       const nav = $('#tabbalk'); nav.replaceChildren();
       for (const [href, label, icoon, n] of items) {
@@ -1105,7 +1107,7 @@
   // ---------- Pushmeldingen ----------
   const SOORTEN_MELDING = [['kratje', 'Kratje bier en hapjes (avond ervoor, als jij aan de beurt bent)'], ['aanmelden', 'Herinnering aanmelden (twee dagen voor een wedstrijd)'],
     ['training', 'Training afgelast of verplaatst'], ['wedstrijd', 'Wedstrijd afgelast of andere aftrap'], ['mededeling', 'Nieuwe mededeling op het prikbord'],
-    ['beheer', 'Takenlijst beheer (dagelijks om 19 uur, alleen als er iets te doen is)'], ['blakers', 'Blakers: indiening beoordeeld (en voor de commissie: nieuwe indiening)']];
+    ['beheer', 'Takenlijst beheer (dagelijks om 19 uur, alleen als er iets te doen is)'], ['blakers', 'Blakers: indiening beoordeeld (en voor de commissieleider: nieuwe indiening)']];
   const naarBytes = (b64) => { const p = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); };
   const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   async function blokMeldingen() {
@@ -1272,11 +1274,45 @@
   // ---------- Pagina's: Statuten en Blakers ----------
   async function paginaStatuten() {
     if (!isTeamlid()) return paginaInloggen();
-    const regels = await vraag(sb.from('statuten').select('*').eq('gearchiveerd', false).order('volgorde'));
+    const alle = await vraag(sb.from('statuten').select('*').order('gearchiveerd').order('volgorde'));
+    const regels = alle.filter((r) => !r.gearchiveerd);
+    if (isCommissie()) return [blokStatutenBewerken(alle), st.instellingen.blakers_commissie_tekst ? h('p', { class: 'klein uitleg', text: st.instellingen.blakers_commissie_tekst }) : null];
     return [kaart({}, kaartKop('Statuten', st.instellingen.blaker_waarde || ''),
       regels.length ? regels.map((r, i) => h('div', { class: 'rij' }, h('span', { class: 'nr', text: i + 1 }), h('span', { class: 'groei', text: r.tekst }), h('span', { class: 'cijfer', text: r.prijs }))) : h('p', { class: 'leeg', text: 'Nog geen regels.' }),
       st.instellingen.blakers_commissie_tekst ? h('p', { class: 'klein', text: st.instellingen.blakers_commissie_tekst }) : null,
-      isBeheerder() ? h('a', { href: BLAKERMODUS ? '../#/beheer/regels' : '#/beheer/regels', class: 'klein', text: 'Regels aanpassen →' }) : null)];
+      null)];
+  }
+  // Regels (statuten) bewerken: alleen de commissieleider, in de blakers-omgeving
+  function blokStatutenBewerken(regels) {
+    const nieuweTekst = h('input', { type: 'text', id: 'r-tekst', maxlength: 300 });
+    const nieuwePrijs = h('input', { type: 'number', id: 'r-prijs', min: 0, step: '0.5', value: 1 });
+    return kaart({}, kaartKop('Regels beheren', 'commissieleider'),
+        regels.map((r) => {
+        if (open.regel !== r.id) {
+          return h('div', { class: 'rij' + (r.gearchiveerd ? ' gedimd' : '') }, h('span', { class: 'groei' }, h('b', { text: r.tekst }),
+            r.gearchiveerd ? h('span', { class: 'sub', text: 'gearchiveerd' }) : null), h('span', { class: 'cijfer', text: r.prijs }),
+            icoonKnop(ICOON.potlood, 'Regel bewerken', () => { open.regel = r.id; toon(); }));
+        }
+        const t = h('input', { type: 'text', value: r.tekst, maxlength: 300, 'aria-label': 'Regel' });
+        const pr = h('input', { type: 'number', value: r.prijs, min: 0, step: '0.5', 'aria-label': 'Prijs' });
+        const vg = h('input', { type: 'number', value: r.volgorde, 'aria-label': 'Volgorde' });
+        return h('div', { class: 'kaart bewerk' }, h('label', { class: 'veld' }, 'Regel', t),
+          h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Prijs', pr), h('label', { class: 'veld' }, 'Volgorde', vg)),
+          h('div', { class: 'knoppen' },
+            h('button', { class: 'knop', text: 'Opslaan', onclick: async () => { try { await vraag(sb.from('statuten').update({ tekst: t.value, prijs: Number(pr.value), volgorde: Number(vg.value), geldig_vanaf: lokaal(Date.now()) }).eq('id', r.id)); open.regel = null; melding('Regel opgeslagen'); toon(); } catch (e) { melding(e.message); } } }),
+            h('button', { class: 'knop stil', text: 'Annuleren', onclick: () => { open.regel = null; toon(); } }),
+            h('button', { class: 'knop gevaar', text: r.gearchiveerd ? 'Terugzetten' : 'Archiveren', onclick: async () => {
+              try { await vraag(sb.from('statuten').update({ gearchiveerd: !r.gearchiveerd }).eq('id', r.id)); open.regel = null;
+                melding(r.gearchiveerd ? 'Regel teruggezet' : 'Regel gearchiveerd', () => vraag(sb.from('statuten').update({ gearchiveerd: r.gearchiveerd }).eq('id', r.id))); toon(); } catch (e) { melding(e.message); }
+            } })));
+      }),
+      h('details', { class: 'uitklap' }, h('summary', { text: '+ Regel toevoegen' }),
+        h('label', { class: 'veld', for: 'r-tekst' }, 'Nieuwe regel', nieuweTekst), h('label', { class: 'veld', for: 'r-prijs' }, 'Prijs', nieuwePrijs),
+        h('button', { class: 'knop rand', text: 'Toevoegen', onclick: async () => {
+          if (!nieuweTekst.value.trim()) return;
+          try { await vraag(sb.from('statuten').insert({ tekst: nieuweTekst.value.trim(), prijs: Number(nieuwePrijs.value), volgorde: regels.length + 1 })); toon(); } catch (e) { melding(e.message); }
+        } })),
+      h('p', { class: 'klein', text: 'Een gewijzigde of gearchiveerde regel verandert niets aan blakers die al gegeven zijn.' }));
   }
   const BLAKER_KLEUR = { open: '', ingelost: ' groen', vervallen: ' grijs' };
   const BLAKER_VOLGENDE = { open: 'ingelost', ingelost: 'vervallen', vervallen: 'open' };
@@ -1296,9 +1332,9 @@
     if (rang.length) blokken.push(kaart({}, kaartKop('Blakerklassement', 'aantal gekregen, ook ingelost'),
       rang.slice(0, 10).map(([id, n], i) => h('div', { class: 'rij' + (id === st.profiel?.speler_id ? ' ik' : '') }, h('span', { class: 'nr', text: i === 0 ? '🍺' : i + 1 }), h('b', { class: 'groei', text: spelerNaam(id) }), h('span', { class: 'cijfer', text: `${n}×` })))));
     blokken.push(kaart({}, kaartKop('Alle blakers'), blakers.length ? blakers.map((b) => h('div', { class: 'rij' },
-      h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}` })),
-      isCommissie() ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
-        onclick: async () => { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`); toon(); } })
+      h('span', {}, h('b', { text: spelerNaam(b.speler_id) }), h('span', { class: 'sub', text: `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}${b.gegeven_door ? ' · gegeven door ' + b.gegeven_door : ''}` })),
+      isCommissie() && b.speler_id !== st.profiel?.speler_id ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
+        onclick: async () => { try { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`); toon(); } catch (e) { melding(e.message); } } })
         : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }))) : h('p', { class: 'leeg', text: 'Nog geen blakers.' })),
       isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open.' }) : null);
     if (isCommissie() && regels.length) {
@@ -1312,7 +1348,7 @@
           const vrij = await vraag(sb.from('vrijstellingen').select('*').eq('regel_id', r.id).eq('speler_id', speler.value));
           if (vrij.length && !confirm(`${spelerNaam(speler.value)} heeft vrijstelling voor deze regel. Toch geven?`)) return;
           await vraag(sb.from('blakers').insert({ speler_id: speler.value, regel_id: r.id, reden: r.tekst, prijs: r.prijs, toelichting: toel.value || null }));
-          melding('Blaker gegeven'); toon();
+          melding('Blaker gegeven. Het team krijgt een melding.'); toon();
         } })));
     }
     return blokken;
@@ -1714,17 +1750,17 @@
         rolKeuze.addEventListener('change', async () => { try { await vraag(sb.from('profielen').update({ rol: rolKeuze.value }).eq('id', p.id)); melding('Rol gewijzigd'); } catch (e) { melding(e.message); } toon(); });
         const actief = p.status === 'actief';
         const kop = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: p.email }),
-            h('span', { class: 'sub', text: [ROLNAAM[p.rol] || p.rol, p.blakercommissie ? 'blakercommissie' : null, p.speler_id ? spelerNaam(p.speler_id) : null].filter(Boolean).join(' · ') })),
+            h('span', { class: 'sub', text: [ROLNAAM[p.rol] || p.rol, p.blakercommissie ? 'commissieleider' : null, p.speler_id ? spelerNaam(p.speler_id) : null].filter(Boolean).join(' · ') })),
           p.eigenaar ? h('span', { class: 'etiket goud', text: 'Eigenaar' }) : null,
           !actief ? h('span', { class: 'etiket rood', text: 'geen toegang' }) : null,
           icoonKnop(ICOON.potlood, `Account ${p.email} bewerken`, () => { open.account = open.account === p.id ? null : p.id; toon(); }));
         if (open.account !== p.id) return kop;
         return h('div', { class: 'kaart bewerk', style: null }, kop,
           h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Speler', koppel), h('label', { class: 'veld' }, 'Rol', rolKeuze)),
-          p.rol !== 'beheerder' ? h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Blakercommissie' }), h('span', { class: 'sub', text: 'mag blakers geven en indieningen beoordelen' })),
+          h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Commissieleider (blakers)' }), h('span', { class: 'sub', text: 'beheert de regels, geeft blakers en keurt indieningen goed' })),
             h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(!!p.blakercommissie), 'aria-label': `Blakercommissie voor ${p.email}`, onclick: async () => {
-              try { await vraag(sb.from('profielen').update({ blakercommissie: !p.blakercommissie }).eq('id', p.id)); melding(p.blakercommissie ? 'Niet meer in de blakercommissie' : 'Toegevoegd aan de blakercommissie'); toon(); } catch (e) { melding(e.message); }
-            } }, h('span'))) : null,
+              try { await vraag(sb.from('profielen').update({ blakercommissie: !p.blakercommissie }).eq('id', p.id)); melding(p.blakercommissie ? 'Geen commissieleider meer' : 'Is nu commissieleider'); toon(); } catch (e) { melding(e.message); }
+            } }, h('span'))),
           h('div', { class: 'knoppen' },
             actief && p.id !== st.profiel.id && !beschermd ? h('button', { class: 'knop gevaar', text: 'Toegang intrekken', onclick: async () => {
               if (await beheer({ actie: 'intrekken', id: p.id })) { melding(`Toegang van ${p.email} ingetrokken`, async () => { if (!await beheer({ actie: 'uitnodigen', email: p.email, rol: p.rol })) throw new Error('Terugzetten lukte niet'); }); toon(); } } }) : null,
@@ -2151,7 +2187,6 @@
   // ---------- Beheer: regels en onderdelen (pas na 'Opslaan') ----------
   async function paginaRegels() {
     if (!isBeheerder()) return paginaInloggen();
-    const regels = await vraag(sb.from('statuten').select('*').order('gearchiveerd').order('volgorde'));
     const concept = { ...st.instellingen, onderdelen: { ...st.onderdelen } };
     const balk = h('div', { class: 'opslaanbalk', hidden: true },
       h('span', { class: 'groei', text: 'Niet opgeslagen wijzigingen' }),
@@ -2181,41 +2216,14 @@
     };
     const effectief = h('select', { id: 'i-eff' }, h('option', { value: 'goals_assists', text: 'Goals + assists per wedstrijd', selected: concept.meest_effectief !== 'goals' }), h('option', { value: 'goals', text: 'Alleen goals per wedstrijd', selected: concept.meest_effectief === 'goals' }));
     effectief.addEventListener('change', () => { concept.meest_effectief = effectief.value; gewijzigd(); });
-    const nieuweTekst = h('input', { type: 'text', id: 'r-tekst', maxlength: 300 });
-    const nieuwePrijs = h('input', { type: 'number', id: 'r-prijs', min: 0, step: '0.5', value: 1 });
     return [
       kaart({}, kaartKop('Onderdelen', 'aan of uit voor het hele team'),
         [['afmelden', 'Aan- en afmelden'], ['koeljoppe', 'Kratje bier & hapjes'], ['blakers', 'Blakers'], ['statuten', 'Statuten'], ['verjaardagen', 'Verjaardagen'], ['agenda', 'Agenda-abonnement'], ['rijschema', 'Rijschema'], ['kantine', 'Kantinedienst']].map(([k, l]) => schakel(k, l))),
       kaart({}, kaartKop('Wedstrijddag'), h('div', { class: 'raster2' }, veld('verzamelen_thuis_min', 'Verzamelen thuis (min vooraf)'), veld('verzamelen_uit_min', 'Verzamelen uit (min vooraf)'),
         veld('autos_per_uitwedstrijd', "Auto's per uitwedstrijd"), veld('kratje_per_wedstrijd', 'Personen voor kratje / hapjes')),
         veld('kantine_melding', 'Melding bij kantine', 'text')),
-      kaart({}, kaartKop('Statuten en blakers'), veld('blaker_waarde', 'Waarde van een blaker', 'text'),
-        regels.map((r) => {
-          if (open.regel !== r.id) {
-            return h('div', { class: 'rij' + (r.gearchiveerd ? ' gedimd' : '') }, h('span', { class: 'groei' }, h('b', { text: r.tekst }),
-              r.gearchiveerd ? h('span', { class: 'sub', text: 'gearchiveerd' }) : null), h('span', { class: 'cijfer', text: r.prijs }),
-              icoonKnop(ICOON.potlood, 'Regel bewerken', () => { open.regel = r.id; toon(); }));
-          }
-          const t = h('input', { type: 'text', value: r.tekst, maxlength: 300, 'aria-label': 'Regel' });
-          const pr = h('input', { type: 'number', value: r.prijs, min: 0, step: '0.5', 'aria-label': 'Prijs' });
-          const vg = h('input', { type: 'number', value: r.volgorde, 'aria-label': 'Volgorde' });
-          return h('div', { class: 'kaart bewerk' }, h('label', { class: 'veld' }, 'Regel', t),
-            h('div', { class: 'raster2' }, h('label', { class: 'veld' }, 'Prijs', pr), h('label', { class: 'veld' }, 'Volgorde', vg)),
-            h('div', { class: 'knoppen' },
-              h('button', { class: 'knop', text: 'Opslaan', onclick: async () => { try { await vraag(sb.from('statuten').update({ tekst: t.value, prijs: Number(pr.value), volgorde: Number(vg.value), geldig_vanaf: lokaal(Date.now()) }).eq('id', r.id)); open.regel = null; melding('Regel opgeslagen'); toon(); } catch (e) { melding(e.message); } } }),
-              h('button', { class: 'knop stil', text: 'Annuleren', onclick: () => { open.regel = null; toon(); } }),
-              h('button', { class: 'knop gevaar', text: r.gearchiveerd ? 'Terugzetten' : 'Archiveren', onclick: async () => {
-                try { await vraag(sb.from('statuten').update({ gearchiveerd: !r.gearchiveerd }).eq('id', r.id)); open.regel = null;
-                  melding(r.gearchiveerd ? 'Regel teruggezet' : 'Regel gearchiveerd', () => vraag(sb.from('statuten').update({ gearchiveerd: r.gearchiveerd }).eq('id', r.id))); toon(); } catch (e) { melding(e.message); }
-              } })));
-        }),
-        h('details', { class: 'uitklap' }, h('summary', { text: '+ Regel toevoegen' }),
-          h('label', { class: 'veld', for: 'r-tekst' }, 'Nieuwe regel', nieuweTekst), h('label', { class: 'veld', for: 'r-prijs' }, 'Prijs', nieuwePrijs),
-          h('button', { class: 'knop rand', text: 'Toevoegen', onclick: async () => {
-            if (!nieuweTekst.value.trim()) return;
-            try { await vraag(sb.from('statuten').insert({ tekst: nieuweTekst.value.trim(), prijs: Number(nieuwePrijs.value), volgorde: regels.length + 1 })); toon(); } catch (e) { melding(e.message); }
-          } })),
-        h('p', { class: 'klein', text: 'Een gewijzigde of gearchiveerde regel verandert niets aan blakers die al gegeven zijn.' })),
+      kaart({}, kaartKop('Blakers'), veld('blaker_waarde', 'Waarde van een blaker', 'text'),
+        h('p', { class: 'klein', text: 'De regels (statuten) en het beoordelen van blakers regelt de commissieleider in de blakers-omgeving.' })),
       h('details', { class: 'uitklap kaart' }, h('summary', { text: 'Geavanceerd: statistieken' }),
         veld('min_wedstrijden_ranglijst', 'Minimaal aantal wedstrijden voor de ranglijst'),
         h('label', { class: 'veld', for: 'i-eff' }, 'Meest effectief telt', effectief),
@@ -2281,7 +2289,7 @@
         } catch (e) { klaar = null; voorbeeld.replaceChildren(h('span', { class: 'klein let-op', text: e.message })); }
       });
       blokken.push(kaart({}, kaartKop('Blaker inlossen', `${open.length} open`),
-        h('p', { class: 'klein', text: 'Vink aan welke blaker(s) je inlost, maak een foto als bewijs (bijvoorbeeld het dienblad met bier) en dien in. De blakercommissie keurt het goed.' }),
+        h('p', { class: 'klein', text: 'Vink aan welke blaker(s) je inlost, maak een foto als bewijs (bijvoorbeeld het dienblad met bier) en dien in. De commissieleider keurt het goed.' }),
         open.map((b, k) => h('label', { class: 'vinkje', for: 'ib-' + b.id }, vinkjes[k], h('span', { class: 'groei' }, h('b', { text: b.reden }), h('span', { class: 'sub', text: `${KORT(b.datum)} · ${b.prijs} blaker${Number(b.prijs) === 1 ? '' : 's'}` })))),
         h('label', { class: 'knop rand fotoknop', for: 'ib-foto' }, svg(ICOON.camera), ' Foto maken of kiezen'), foto, voorbeeld,
         h('label', { class: 'veld', for: 'ib-opm' }, 'Opmerking (optioneel)', opm),
@@ -2297,7 +2305,7 @@
             try {
               await vraag(sb.from('blaker_indieningen').insert(ids.map((id) => ({ blaker_id: id, speler_id: mijn, foto_pad: pad, opmerking: opm.value.trim() || null }))));
             } catch (err) { await sb.storage.from('bewijzen').remove([pad]); throw err; }
-            melding('Ingediend! De blakercommissie krijgt een seintje.'); toon();
+            melding('Ingediend! De commissieleider krijgt een seintje.'); toon();
           } catch (err) { melding(err.message); e.target.disabled = false; }
         } })));
     } else if (!ingediend.length) {
@@ -2324,8 +2332,9 @@
     return blokken;
   }
 
+  // Alle indieningen, met foto en wie besliste: zichtbaar voor het hele team. De commissieleider beoordeelt (nooit zijn eigen).
   async function paginaBeoordelen() {
-    if (!isCommissie()) return paginaInloggen();
+    if (!isTeamlid()) return paginaInloggen();
     const [lijst, blakers] = await Promise.all([
       vraag(sb.from('blaker_indieningen').select('*').order('ingediend_op').limit(200)),
       vraag(sb.from('blakers').select('id,reden,prijs')),
@@ -2336,7 +2345,8 @@
     const groepen = [];
     for (const i of open) { const g = groepen.find((x) => x.pad === i.foto_pad && x.speler === i.speler_id); if (g) g.items.push(i); else groepen.push({ pad: i.foto_pad, speler: i.speler_id, items: [i] }); }
     const urls = {};
-    const paden = groepen.map((g) => g.pad).filter(Boolean);
+    const klaar = lijst.filter((i) => i.status !== 'ingediend').sort((a, b) => (b.beoordeeld_op || '').localeCompare(a.beoordeeld_op || '')).slice(0, 20);
+    const paden = [...new Set([...groepen.map((g) => g.pad), ...klaar.map((i) => i.foto_pad)].filter(Boolean))];
     if (paden.length) {
       const { data } = await sb.storage.from('bewijzen').createSignedUrls(paden, 900);
       (data || []).forEach((d) => { if (d.signedUrl) urls[d.path] = d.signedUrl; });
@@ -2348,7 +2358,8 @@
       } catch (e) { melding(e.message); }
     };
     const blokken = [];
-    if (!groepen.length) blokken.push(kaart({}, kaartKop('Beoordelen'), h('p', { class: 'status-goed', text: '✅ Niets te beoordelen.' })));
+    blokken.push(h('p', { class: 'klein uitleg', text: 'Voor de eerlijkheid ziet iedereen alle indieningen, de foto’s en wie er besliste. Niemand beoordeelt zijn eigen indiening. Bij elke indiening en beoordeling krijgt het hele team een melding.' }));
+    if (!groepen.length) blokken.push(kaart({}, kaartKop('Open indieningen'), h('p', { class: 'status-goed', text: '✅ Niets open.' })));
     for (const g of groepen) {
       const redenVeld = h('input', { type: 'text', maxlength: 200, placeholder: 'Waarom afgekeurd? (verplicht)', 'aria-label': 'Reden van afkeuren' });
       const afkeur = h('div', { class: 'afkeuren', hidden: true }, redenVeld,
@@ -2357,15 +2368,17 @@
         g.pad && urls[g.pad] ? h('a', { class: 'fotovak groot', href: urls[g.pad], target: '_blank', rel: 'noopener' }, h('img', { src: urls[g.pad], alt: `Bewijsfoto van ${spelerNaam(g.speler)}` })) : h('p', { class: 'klein', text: 'Foto niet beschikbaar' }),
         g.items.map((i) => h('p', { class: 'klein', text: '• ' + reden(i.blaker_id) })),
         g.items[0].opmerking ? h('p', { text: `“${g.items[0].opmerking}”` }) : null,
-        h('div', { class: 'knoppen' },
-          h('button', { class: 'knop', text: g.items.length > 1 ? `Goedkeuren (${g.items.length})` : 'Goedkeuren', onclick: () => beoordeel(g, true) }),
-          h('button', { class: 'knop stil', text: 'Afkeuren…', onclick: () => { afkeur.hidden = false; redenVeld.focus(); } })),
-        afkeur));
+        !isCommissie() ? h('p', { class: 'klein', text: '⏳ Wacht op de commissieleider' })
+          : g.speler === st.profiel?.speler_id ? h('p', { class: 'klein let-op', text: 'Dit is je eigen indiening: een andere commissieleider moet hem beoordelen.' })
+          : [h('div', { class: 'knoppen' },
+            h('button', { class: 'knop', text: g.items.length > 1 ? `Goedkeuren (${g.items.length})` : 'Goedkeuren', onclick: () => beoordeel(g, true) }),
+            h('button', { class: 'knop stil', text: 'Afkeuren…', onclick: () => { afkeur.hidden = false; redenVeld.focus(); } })), afkeur]));
     }
-    const klaar = lijst.filter((i) => i.status !== 'ingediend').sort((a, b) => (b.beoordeeld_op || '').localeCompare(a.beoordeeld_op || '')).slice(0, 12);
-    if (klaar.length) blokken.push(kaart({}, kaartKop('Laatst beoordeeld'), klaar.map((i) => h('div', { class: 'rij' },
-      h('span', { class: 'groei' }, h('b', { text: spelerNaam(i.speler_id) }), h('span', { class: 'sub', text: `${reden(i.blaker_id)}${i.reden ? ' · ' + i.reden : ''}` })),
-      h('span', { class: 'etiket' + (i.status === 'goedgekeurd' ? ' groen' : ' rood'), text: i.status })))));
+    if (klaar.length) blokken.push(kaart({}, kaartKop('Beoordeeld', 'laatste 20'), klaar.map((i) => h('div', { class: 'rij' },
+      i.foto_pad && urls[i.foto_pad] ? h('a', { href: urls[i.foto_pad], target: '_blank', rel: 'noopener', class: 'duimnagel' }, h('img', { src: urls[i.foto_pad], alt: 'Foto' })) : null,
+      h('span', { class: 'groei' }, h('b', { text: spelerNaam(i.speler_id) }),
+        h('span', { class: 'sub', text: `${reden(i.blaker_id)} · ${i.status === 'goedgekeurd' ? 'goedgekeurd' : 'afgekeurd'} door ${i.beoordeeld_door_naam || 'commissieleider'} op ${KORT(i.beoordeeld_op || i.ingediend_op)}${i.reden ? ' · “' + i.reden + '”' : ''}` })),
+      h('span', { class: 'etiket' + (i.status === 'goedgekeurd' ? ' groen' : ' rood'), text: i.status === 'goedgekeurd' ? '✓' : '✗' })))));
     return blokken;
   }
 
@@ -2422,7 +2435,7 @@
   ];
   // In de blakers-omgeving: alleen deze pagina's (de rest gaat naar de teamsite)
   const ROUTES_BLAKERS = [
-    [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^beoordelen$/, paginaBeoordelen, 'Beoordelen'],
+    [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^(indieningen|beoordelen)$/, paginaBeoordelen, 'Indieningen'],
     [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
     [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
   ];
