@@ -10,6 +10,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
+import nodemailer from 'npm:nodemailer@6.9.16';
 
 const URL_SB = Deno.env.get('SUPABASE_URL')!;
 const db = createClient(URL_SB, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -234,6 +235,39 @@ async function regel(id: string, soort: string) {
       : { titel: '📜 Regel terug', tekst: `${r.tekst} (${r.prijs})${door}` };
   return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/statuten', tag: `regel-${id}` });
 }
+// Inloggen met een wachtwoord: seintje aan de eigenaar van het account (push, berichtenlijst en, als er een
+// mailwachtwoord is ingesteld als geheim SMTP_WACHTWOORD, ook een e-mail)
+function apparaatNaam(ua: string) {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'een onbekend apparaat';
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return br ? `${br} op ${os}` : os;
+}
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+async function mail(aan: string, onderwerp: string, tekst: string, knop?: { tekst: string; url: string }) {
+  const ww = Deno.env.get('SMTP_WACHTWOORD');
+  if (!ww) return false;
+  const van = Deno.env.get('SMTP_GEBRUIKER') ?? 'voetbal.ruinen.1@gmail.com';
+  const t = nodemailer.createTransport({ host: Deno.env.get('SMTP_HOST') ?? 'smtp.gmail.com', port: 465, secure: true, auth: { user: van, pass: ww } });
+  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#141B2D"><div style="background:#26314F;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0;font-weight:700;font-size:18px">Blakers · Ruinen 1</div>
+<div style="border:1px solid #E3E7F0;border-top:0;padding:20px;border-radius:0 0 12px 12px"><h2 style="margin:0 0 12px;font-size:18px">${esc(onderwerp)}</h2><p style="line-height:1.5">${esc(tekst)}</p>
+${knop ? `<p><a href="${esc(knop.url)}" style="display:inline-block;background:#1F4FBF;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700">${esc(knop.tekst)}</a></p>` : ''}
+<p style="color:#5B6478;font-size:12px">Deze mail is automatisch verstuurd door de blakers-app van Ruinen 1.</p></div></div>`;
+  await t.sendMail({ from: `Blakers Ruinen 1 <${van}>`, to: aan, subject: onderwerp, text: tekst + (knop ? `\n\n${knop.tekst}: ${knop.url}` : ''), html });
+  return true;
+}
+async function inlog(b: { gebruiker?: string; op?: string; apparaat?: string }) {
+  const uid = String(b.gebruiker ?? ''); const op = new Date(b.op ?? Date.now());
+  if (!uid || !await eersteKeer(`inlog:${uid}:${op.toISOString()}`)) return 0;
+  const { data: p } = await db.from('profielen').select('id,status').eq('id', uid).maybeSingle();
+  if (!p || p.status !== 'actief') return 0;
+  const tekst = `Er is ingelogd met je wachtwoord op ${dag(op)} om ${tijd(op)}, met ${apparaatNaam(String(b.apparaat ?? ''))}. Was jij dit? Dan hoef je niets te doen. Was jij dit niet? Wijzig dan meteen je wachtwoord bij Mijn instellingen en laat het een beheerder weten.`;
+  const n = await stuur([uid], 'blakers', { titel: '🔐 Ingelogd met je wachtwoord', tekst, url: BLAKERS + '#/instellingen', tag: `inlog-${op.getTime()}` });
+  try {
+    const { data: u } = await db.auth.admin.getUserById(uid);
+    if (u?.user?.email) await mail(u.user.email, 'Er is ingelogd met je wachtwoord', tekst, { tekst: 'Naar Mijn instellingen', url: BLAKERS + '#/instellingen' });
+  } catch (e) { console.error('mail mislukt', String(e).slice(0, 200)); }
+  return n;
+}
 // Inloskoning(en): de meeste blakers ingelost tussen twee datums (gelijkspel = gedeelde kroon)
 async function inloskoningen(vanaf: string, tot = '9999-12-31') {
   const { data } = await db.from('blakers').select('speler_id,prijs,ingelost_op,datum,spelers(naam)').eq('status', 'ingelost');
@@ -427,6 +461,7 @@ Deno.serve(async (req) => {
     if (body.actie === 'verjaardag_beslist' && body.id) return antwoord({ ok: true, verstuurd: await verjaardag(body.id, true) });
     if (body.actie === 'aanvraag' && body.id) return antwoord({ ok: true, verstuurd: await aanvraag(String(body.id)) });
     if (body.actie === 'regel' && body.id) return antwoord({ ok: true, verstuurd: await regel(body.id, String(body.soort ?? '')) });
+    if (body.actie === 'inlog' && body.gebruiker) return antwoord({ ok: true, verstuurd: await inlog(body) });
     if (body.actie === 'seizoen' && body.id) return antwoord({ ok: true, verstuurd: await seizoen(String(body.id)) });
     if (body.actie === 'team' && typeof body.tekst === 'string') return antwoord({ ok: true, verstuurd: await stuur(null, 'blakers', { titel: String(body.titel ?? 'Blakers').slice(0, 80), tekst: body.tekst.slice(0, 300), url: BLAKERS + '#/logboek', tag: `team-${Date.now()}` }) });
     if (body.actie === 'beoordeeld' && body.id) return antwoord({ ok: true, verstuurd: await beoordeeld(body.id) });
