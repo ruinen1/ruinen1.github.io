@@ -173,11 +173,11 @@
   function tekenTabbalk(route) {
     const items = isTeamlid() ? [['#/', 'Stand', ICOON.stand], ['#/indienen', 'Indienen', ICOON.camera],
       ['#/indieningen', isCommissie() ? 'Beoordelen' : 'Indieningen', ICOON.vink, isCommissie() ? st.teBeoordelen : st.openIndieningen], ['#/statuten', 'Regels', ICOON.regels]]
-      : [['#/', 'Stand', ICOON.stand], ['#/inloggen', 'Inloggen', ICOON.slot]];
+      : [['#/inloggen', 'Inloggen', ICOON.slot]];
     if (isTeamlid()) items.push(['#/meer', 'Meer', ICOON.meer]);
     const nav = $('#tabbalk'); nav.replaceChildren();
     for (const [href, label, icoon, n] of items) {
-      const actief = href === '#/' ? route === '' : route.startsWith(href.slice(2));
+      const actief = items.length === 1 || (href === '#/' ? route === '' : route.startsWith(href.slice(2)));
       nav.append(h('a', { href, 'aria-current': actief ? 'page' : null, class: 'tabmetteller' }, svg(icoon), label, n ? h('span', { class: 'teller', text: n }) : null));
     }
   }
@@ -262,54 +262,39 @@
   }
 
   // ---------- Pagina: Inloggen ----------
-  let inlogEmail = '';
-  const inlogManier = () => (lees('r1-inlog') === 'wachtwoord' ? 'wachtwoord' : 'code');
+  // Inloggen in stappen: eerst je e-mailadres; daarna wachtwoord, code per mail of toegang aanvragen
+  let inlogEmail = '';                 // code is verstuurd naar dit adres
+  let inlog = { email: null, status: null, wachtwoord: false, code: false };
+  const nieuwInlog = () => { inlog = { email: inlog.email, status: null, wachtwoord: false, code: false }; inlogEmail = ''; toon(); };
+  async function stuurCode(knop) {
+    if (knop) knop.disabled = true;
+    const { error } = await sb.auth.signInWithOtp({ email: inlog.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (knop) knop.disabled = false;
+    if (error) {
+      const teVaak = error.status === 429 || /rate limit|security purposes|seconds/i.test(error.message);
+      melding(teVaak ? 'Je hebt net al een e-mail gekregen. Kijk in je inbox (en spam) of wacht een paar minuten.' : 'Versturen lukte niet. Probeer het later opnieuw.');
+      if (!teVaak) return;
+    }
+    inlogEmail = inlog.email; toon();
+  }
   function paginaInloggen() {
     if (isTeamlid()) { location.hash = '#/'; return []; }
-    const blokken = [h('h2', { class: 'titel', text: 'Inloggen voor teamleden' }),
-      h('div', { class: 'keuze', role: 'group', 'aria-label': 'Manier van inloggen' },
-        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(inlogManier() === 'code'), text: 'Code per mail', onclick: () => { bewaar('r1-inlog', 'code'); toon(); } }),
-        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(inlogManier() === 'wachtwoord'), text: 'Wachtwoord', onclick: () => { bewaar('r1-inlog', 'wachtwoord'); inlogEmail = ''; toon(); } })),
-      h('p', { class: 'klein', text: inlogManier() === 'code' ? 'Je krijgt een e-mail met een code en een inloglink.' : 'Nog geen wachtwoord? Log één keer in met een code en stel het in bij Mijn instellingen.' })];
+    if (inlog.email === null) inlog.email = lees('r1-email') || '';
+    const blokken = [h('h2', { class: 'titel', text: 'Inloggen' })];
     if (st.sessie && !isTeamlid()) {
-      blokken.push(kaart({}, h('p', { class: 'waarschuwing', text: 'Je bent ingelogd, maar je account is (nog) niet goedgekeurd. Vraag hieronder toegang aan of neem contact op met een beheerder.' }),
+      blokken.push(kaart({ class: 'inlog' }, h('p', { class: 'waarschuwing', text: 'Je bent ingelogd, maar je account is (nog) niet goedgekeurd. Een beheerder moet je eerst toegang geven.' }),
         h('button', { class: 'knop stil', text: 'Uitloggen', onclick: uitloggen })));
-    } else if (inlogManier() === 'wachtwoord') {
-      const email = h('input', { type: 'email', autocomplete: 'username', required: true, id: 'email', placeholder: 'naam@voorbeeld.nl' });
-      const ww = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'wachtwoord', maxlength: 72 });
-      blokken.push(kaart({}, h('form', { onsubmit: async (e) => {
-        e.preventDefault();
-        const knop = e.target.querySelector('button'); knop.disabled = true;
-        const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: ww.value });
-        knop.disabled = false;
-        if (error) {
-          melding(error.status === 429 || /rate limit|too many/i.test(error.message) ? 'Te vaak geprobeerd. Wacht even, of log in met een code.' : 'E-mailadres of wachtwoord klopt niet. Wachtwoord vergeten? Kies "Code per mail".');
-          return;
-        }
-        location.hash = '#/'; await start();
-      } }, h('label', { class: 'veld', for: 'email' }, 'E-mailadres', email), h('label', { class: 'veld', for: 'wachtwoord' }, 'Wachtwoord', ww),
-        h('button', { class: 'knop', type: 'submit', text: 'Inloggen' }))));
-    } else if (!inlogEmail) {
-      const email = h('input', { type: 'email', autocomplete: 'email', required: true, id: 'email', placeholder: 'naam@voorbeeld.nl' });
-      blokken.push(kaart({}, h('form', { class: 'kaart', style: null, onsubmit: async (e) => {
-        e.preventDefault();
-        const knop = e.target.querySelector('button'); knop.disabled = true;
-        const { error } = await sb.auth.signInWithOtp({ email: email.value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-        knop.disabled = false;
-        if (error && !/not found|signups not allowed/i.test(error.message)) {
-          const teVaak = error.status === 429 || /rate limit|security purposes|seconds/i.test(error.message);
-          melding(teVaak ? 'Je hebt net al een e-mail gekregen. Kijk in je inbox (en spam) of wacht een paar minuten.' : 'Versturen lukte niet. Probeer het later opnieuw.');
-          if (teVaak) { inlogEmail = email.value.trim(); toon(); }
-          return;
-        }
-        inlogEmail = email.value.trim(); toon();   // zelfde melding bij onbekend adres: verraadt niet wie er toegang heeft
-      } }, h('label', { class: 'veld', for: 'email' }, 'E-mailadres', email), h('button', { class: 'knop', type: 'submit', text: 'Stuur inlogcode' }))));
-    } else {
+      return blokken;
+    }
+    const anderAdres = h('button', { class: 'linkknop', type: 'button', text: 'Ander e-mailadres', onclick: () => { inlog.email = ''; nieuwInlog(); } });
+    const adresRij = h('div', { class: 'rij inlog-adres' }, h('span', { class: 'groei' }, h('span', { class: 'sub', text: 'E-mailadres' }), h('b', { text: inlog.email })), anderAdres);
+
+    // Stap 3: code uit de mail invullen
+    if (inlogEmail) {
       const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 12, id: 'code' });
       setTimeout(() => code.focus(), 50);
-      blokken.push(kaart({ class: 'accent' }, h('h3', { class: 'label', text: 'Check je mail' }),
-        h('p', { text: `Als ${inlogEmail} toegang heeft, staat er nu een e-mail klaar met een code en een inlogknop.` }),
-        h('p', { class: 'klein', text: 'De knop in de mail werkt alleen in deze browser. Lees je je mail op een ander apparaat of in een andere app? Typ dan de code hieronder over. Gebruik altijd de nieuwste mail.' }),
+      blokken.push(kaart({ class: 'accent inlog' }, adresRij, h('h3', { class: 'label', text: 'Check je mail' }),
+        h('p', { class: 'klein', text: 'Je hebt een e-mail met een code en een inlogknop. De knop werkt alleen in deze browser; lees je je mail ergens anders, typ dan de code over. Gebruik altijd de nieuwste mail.' }),
         h('form', { onsubmit: async (e) => {
           e.preventDefault();
           let gelukt = false;
@@ -319,19 +304,72 @@
           }
           if (!gelukt) { melding('Die code klopt niet of is verlopen. Gebruik de code uit de nieuwste mail.'); return; }
           inlogEmail = ''; location.hash = '#/'; await start();
-        } }, h('label', { class: 'veld', for: 'code' }, 'Code uit de e-mail', code), h('button', { class: 'knop', type: 'submit', text: 'Inloggen', style: null })),
-        h('button', { class: 'knop stil', text: 'Ander e-mailadres', onclick: () => { inlogEmail = ''; toon(); } })));
+        } }, h('label', { class: 'veld', for: 'code' }, 'Code uit de e-mail', code), h('button', { class: 'knop', type: 'submit', text: 'Inloggen' })),
+        h('button', { class: 'linkknop', type: 'button', text: 'Geen mail gekregen? Opnieuw sturen', onclick: (e) => stuurCode(e.target) })));
+      return blokken;
     }
+
+    // Stap 1: alleen het e-mailadres
+    if (!inlog.status) {
+      const email = h('input', { type: 'email', autocomplete: 'username email', required: true, id: 'email', placeholder: 'naam@voorbeeld.nl', value: inlog.email });
+      setTimeout(() => email.focus(), 50);
+      blokken.push(kaart({ class: 'inlog' }, h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        const knop = e.target.querySelector('button'); knop.disabled = true;
+        try {
+          const r = await vraag(sb.rpc('inlog_check', { p_email: email.value }));
+          inlog = { email: email.value.trim().toLowerCase(), status: r.status, wachtwoord: !!r.wachtwoord, code: !r.wachtwoord };
+          bewaar('r1-email', inlog.email);
+          toon();
+        } catch (err) { knop.disabled = false; melding(nlFout(err.message)); }
+      } }, h('label', { class: 'veld', for: 'email' }, 'Je e-mailadres', email), h('button', { class: 'knop', type: 'submit', text: 'Verder' }))),
+        h('p', { class: 'klein uitleg', text: 'Alleen voor teamleden van Ruinen 1. Nog geen account? Vul je e-mailadres in, dan kun je toegang aanvragen.' }));
+      return blokken;
+    }
+
+    // Stap 2a: account bestaat → wachtwoord (of een code per mail)
+    if (inlog.status === 'account') {
+      const ww = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'wachtwoord', maxlength: 72 });
+      const verborgenNaam = h('input', { type: 'email', autocomplete: 'username', value: inlog.email, hidden: true, 'aria-hidden': 'true', tabindex: -1 });
+      const metWachtwoord = !inlog.code;
+      if (metWachtwoord) setTimeout(() => ww.focus(), 50);
+      blokken.push(kaart({ class: 'inlog' }, adresRij,
+        metWachtwoord ? h('form', { onsubmit: async (e) => {
+          e.preventDefault();
+          const knop = e.target.querySelector('button[type=submit]'); knop.disabled = true;
+          const { error } = await sb.auth.signInWithPassword({ email: inlog.email, password: ww.value });
+          knop.disabled = false;
+          if (error) {
+            melding(error.status === 429 || /rate limit|too many/i.test(error.message) ? 'Te vaak geprobeerd. Wacht even, of log in met een code per mail.' : 'Dat wachtwoord klopt niet. Vergeten? Log in met een code per mail.');
+            ww.select(); return;
+          }
+          location.hash = '#/'; await start();
+        } }, verborgenNaam, h('label', { class: 'veld', for: 'wachtwoord' }, 'Wachtwoord', ww), h('button', { class: 'knop', type: 'submit', text: 'Inloggen' }),
+          h('button', { class: 'linkknop', type: 'button', text: 'Wachtwoord vergeten of liever een code per mail?', onclick: () => { inlog.code = true; toon(); } }))
+        : [h('p', { class: 'klein', text: inlog.wachtwoord ? 'We sturen je een e-mail met een code en een inlogknop.' : 'Je hebt nog geen wachtwoord. We sturen je een e-mail met een code en een inlogknop. Daarna kun je bij Mijn instellingen een wachtwoord instellen.' }),
+          h('button', { class: 'knop', type: 'button', text: '✉️ Stuur inlogcode', onclick: (e) => stuurCode(e.target) }),
+          inlog.wachtwoord ? h('button', { class: 'linkknop', type: 'button', text: 'Toch met wachtwoord', onclick: () => { inlog.code = false; toon(); } }) : null]));
+      return blokken;
+    }
+
+    // Stap 2b: al aangevraagd
+    if (inlog.status === 'aangevraagd') {
+      blokken.push(kaart({ class: 'accent inlog' }, adresRij, h('p', { class: 'status-let', text: '⏳ Je aanvraag is binnen' }),
+        h('p', { class: 'klein', text: 'Een beheerder van Ruinen 1 moet hem nog goedkeuren. Daarna krijg je een e-mail en kun je hier inloggen.' })));
+      return blokken;
+    }
+
+    // Stap 2c: onbekend adres → toegang aanvragen
     const naam = h('input', { type: 'text', autocomplete: 'name', id: 'aanvraag-naam', required: true, maxlength: 80 });
-    const mail = h('input', { type: 'email', autocomplete: 'email', id: 'aanvraag-mail', required: true });
-    blokken.push(kaart({}, h('h3', { class: 'label', text: 'Nog geen toegang?' }),
-      h('p', { class: 'klein', text: 'Vraag toegang aan. Een beheerder van Ruinen 1 keurt het goed; daarna kun je inloggen.' }),
+    setTimeout(() => naam.focus(), 50);
+    blokken.push(kaart({ class: 'inlog' }, adresRij,
+      h('p', { class: 'klein', text: 'Dit e-mailadres heeft nog geen toegang. Klopt het adres? Vraag dan toegang aan; een beheerder van Ruinen 1 keurt het goed en je krijgt daarna een e-mail.' }),
       h('form', { onsubmit: async (e) => {
         e.preventDefault();
-        try { await vraag(sb.rpc('vraag_toegang', { p_email: mail.value, p_naam: naam.value })); melding('Aanvraag verstuurd'); e.target.reset(); }
-        catch (err) { melding(err.message); }
-      } }, h('label', { class: 'veld', for: 'aanvraag-naam' }, 'Je naam', naam), h('label', { class: 'veld', for: 'aanvraag-mail' }, 'E-mailadres', mail),
-        h('button', { class: 'knop rand', type: 'submit', text: 'Toegang aanvragen' }))));
+        const knop = e.target.querySelector('button'); knop.disabled = true;
+        try { await vraag(sb.rpc('vraag_toegang', { p_email: inlog.email, p_naam: naam.value })); inlog.status = 'aangevraagd'; melding('Aanvraag verstuurd'); toon(); }
+        catch (err) { knop.disabled = false; melding(err.message); }
+      } }, h('label', { class: 'veld', for: 'aanvraag-naam' }, 'Je naam', naam), h('button', { class: 'knop', type: 'submit', text: 'Toegang aanvragen' }))));
     return blokken;
   }
 

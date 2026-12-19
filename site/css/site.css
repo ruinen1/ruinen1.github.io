@@ -82,7 +82,7 @@ p { margin: 0; }
 
 /* Formulieren */
 label.veld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--stil); font-weight: 500; }
-input[type=text], input[type=email], input[type=number], input[type=time], input[type=date], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], input[type=date], select, textarea {
   height: 46px; border-radius: 10px; border: 1px solid var(--rand); padding: 0 12px; font-size: 16px; color: var(--tekst); background: #fff; width: 100%; }
 textarea { height: 80px; padding: 10px 12px; }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 3px solid #8FB0F5; outline-offset: 1px; }
@@ -312,7 +312,7 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
     --grond: #0E1320; --kaart: #182033; --tekst: #E6EAF3; --stil: #9BA5BB; --lijn: #283149; --rand: #3A4560;
     --rood: #FF7A6E; --groen: #4CC38A; color-scheme: dark;
   }
-  :root:not([data-thema="licht"]) input[type=text], :root:not([data-thema="licht"]) input[type=email], :root:not([data-thema="licht"]) input[type=number], :root:not([data-thema="licht"]) input[type=time], :root:not([data-thema="licht"]) input[type=date], :root:not([data-thema="licht"]) select, :root:not([data-thema="licht"]) textarea, :root:not([data-thema="licht"]) .chip, :root:not([data-thema="licht"]) .knop.stil, :root:not([data-thema="licht"]) .knop.rand, :root:not([data-thema="licht"]) .knop.gevaar, :root:not([data-thema="licht"]) .knop.wit, :root:not([data-thema="licht"]) .tabbalk { background: #121929; color: var(--tekst); }
+  :root:not([data-thema="licht"]) input[type=text], :root:not([data-thema="licht"]) input[type=email], :root:not([data-thema="licht"]) input[type=password], :root:not([data-thema="licht"]) input[type=number], :root:not([data-thema="licht"]) input[type=time], :root:not([data-thema="licht"]) input[type=date], :root:not([data-thema="licht"]) select, :root:not([data-thema="licht"]) textarea, :root:not([data-thema="licht"]) .chip, :root:not([data-thema="licht"]) .knop.stil, :root:not([data-thema="licht"]) .knop.rand, :root:not([data-thema="licht"]) .knop.gevaar, :root:not([data-thema="licht"]) .knop.wit, :root:not([data-thema="licht"]) .tabbalk { background: #121929; color: var(--tekst); }
   :root:not([data-thema="licht"]) .tabbalk { border-top-color: var(--lijn); }
   :root:not([data-thema="licht"]) .knop { color: #0E1320; }
   :root:not([data-thema="licht"]) .knop.stil, :root:not([data-thema="licht"]) .knop.gevaar, :root:not([data-thema="licht"]) .knop.rand { color: var(--tekst); }
@@ -342,7 +342,7 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
     --grond: #0E1320; --kaart: #182033; --tekst: #E6EAF3; --stil: #9BA5BB; --lijn: #283149; --rand: #3A4560;
     --rood: #FF7A6E; --groen: #4CC38A; color-scheme: dark;
   }
-:root[data-thema="donker"] input[type=text], :root[data-thema="donker"] input[type=email], :root[data-thema="donker"] input[type=number], :root[data-thema="donker"] input[type=time], :root[data-thema="donker"] input[type=date], :root[data-thema="donker"] select, :root[data-thema="donker"] textarea, :root[data-thema="donker"] .chip, :root[data-thema="donker"] .knop.stil, :root[data-thema="donker"] .knop.rand, :root[data-thema="donker"] .knop.gevaar, :root[data-thema="donker"] .knop.wit, :root[data-thema="donker"] .tabbalk { background: #121929; color: var(--tekst); }
+:root[data-thema="donker"] input[type=text], :root[data-thema="donker"] input[type=email], :root[data-thema="donker"] input[type=password], :root[data-thema="donker"] input[type=number], :root[data-thema="donker"] input[type=time], :root[data-thema="donker"] input[type=date], :root[data-thema="donker"] select, :root[data-thema="donker"] textarea, :root[data-thema="donker"] .chip, :root[data-thema="donker"] .knop.stil, :root[data-thema="donker"] .knop.rand, :root[data-thema="donker"] .knop.gevaar, :root[data-thema="donker"] .knop.wit, :root[data-thema="donker"] .tabbalk { background: #121929; color: var(--tekst); }
 :root[data-thema="donker"] .tabbalk { border-top-color: var(--lijn); }
 :root[data-thema="donker"] .knop { color: #0E1320; }
 :root[data-thema="donker"] .knop.stil, :root[data-thema="donker"] .knop.gevaar, :root[data-thema="donker"] .knop.rand { color: var(--tekst); }
@@ -410,3 +410,9 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 .wrapped.w7 { background: linear-gradient(135deg, #9D174D, #E2557D); }
 .wrapped.w8 { background: linear-gradient(135deg, #374151, #6B7280); }
 .wrapped.w9 { background: linear-gradient(135deg, #141B2D, #26314F); }
+.linkknop { background: none; border: 0; padding: 10px 0 0; color: var(--blauw); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+.linkknop:hover { text-decoration: underline; }
+.inlog-adres { padding-top: 0; }
+.inlog-adres .linkknop { padding: 0; white-space: nowrap; }
+.inlog form { display: flex; flex-direction: column; gap: 10px; }
+.inlog form .knop, .inlog > .knop { width: 100%; }
