@@ -374,3 +374,39 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 /* Aantal mensen nu online (in de kop) */
 .online { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 13px; font-weight: 600; padding: 0 6px; }
 .online .stip { width: 9px; height: 9px; background: #4CC38A; box-shadow: 0 0 0 3px rgba(76, 195, 138, .25); }
+
+/* Inloskoning, badges, dagen open, regel, fotomuur, Wrapped */
+.kaart.koning { align-items: center; gap: 12px; background: linear-gradient(135deg, rgba(232, 180, 0, .18), var(--kaart) 60%); }
+.koning .kroon { font-size: 30px; line-height: 1; }
+.dagen-open { font-weight: 600; white-space: nowrap; }
+.dagen-open.oranje { color: #B76E00; }
+.dagen-open.rood { color: var(--rood); }
+.kaart.regel-nu { border-left: 4px solid var(--geel); }
+.snelknoppen { gap: 8px; }
+.snelknoppen .kaart { margin: 0; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.badge { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 12px 8px; border-radius: 12px; background: var(--grond); opacity: .55; filter: grayscale(1); }
+.badge.aan { opacity: 1; filter: none; background: linear-gradient(160deg, rgba(232, 180, 0, .22), var(--grond)); box-shadow: inset 0 0 0 1px rgba(232, 180, 0, .45); }
+.badge .icoon { font-size: 28px; line-height: 1.2; }
+.badge b { font-size: 14px; }
+.badge .sub { font-size: 11px; color: var(--stil); }
+.muur { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.muurfoto { margin: 0; background: var(--kaart); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.muurfoto img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--lijn); }
+.muurfoto figcaption { display: flex; align-items: center; gap: 6px; padding: 8px; }
+.muurfoto figcaption .groei { display: flex; flex-direction: column; min-width: 0; }
+.muurfoto figcaption b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muurfoto .sub { font-size: 11px; color: var(--stil); }
+.wrapped { display: flex; flex-direction: column; gap: 4px; padding: 26px 20px; border-radius: 18px; margin-bottom: 12px; color: #fff; box-shadow: 0 6px 18px rgba(20, 27, 45, .18); }
+.wrapped .boven { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+.wrapped .groot { font-family: var(--cijfers); font-size: 44px; font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; }
+.wrapped .onder { font-size: 15px; opacity: .92; }
+.wrapped.w1 { background: linear-gradient(135deg, #26314F, #1F4FBF); }
+.wrapped.w2 { background: linear-gradient(135deg, #B42318, #E8590C); }
+.wrapped.w3 { background: linear-gradient(135deg, #1E7F4F, #2FB36D); }
+.wrapped.w4 { background: linear-gradient(135deg, #6B2FB3, #C2389A); }
+.wrapped.w5 { background: linear-gradient(135deg, #0E7490, #22A6C9); }
+.wrapped.w6 { background: linear-gradient(135deg, #B76E00, #E8B400); }
+.wrapped.w7 { background: linear-gradient(135deg, #9D174D, #E2557D); }
+.wrapped.w8 { background: linear-gradient(135deg, #374151, #6B7280); }
+.wrapped.w9 { background: linear-gradient(135deg, #141B2D, #26314F); }

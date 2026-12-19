@@ -9,6 +9,7 @@
 // Alleen met het ophaalgeheim, behalve 'test'. Elke melding gaat hooguit één keer uit (tabel intern.verstuurd).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
+import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
 
 const URL_SB = Deno.env.get('SUPABASE_URL')!;
 const db = createClient(URL_SB, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -233,18 +234,91 @@ async function regel(id: string, soort: string) {
       : { titel: '📜 Regel terug', tekst: `${r.tekst} (${r.prijs})${door}` };
   return stuur(null, 'blakers', { ...b, url: BLAKERS + '#/statuten', tag: `regel-${id}` });
 }
-// Seizoen afgesloten: de blakerkoning bekendmaken
+// Inloskoning(en): de meeste blakers ingelost tussen twee datums (gelijkspel = gedeelde kroon)
+async function inloskoningen(vanaf: string, tot = '9999-12-31') {
+  const { data } = await db.from('blakers').select('speler_id,prijs,ingelost_op,datum,spelers(naam)').eq('status', 'ingelost');
+  const t: Record<string, number> = {}, naam: Record<string, string> = {};
+  for (const b of data ?? []) {
+    const d = b.ingelost_op ? lokaleDatum(new Date(b.ingelost_op)) : b.datum;
+    if (d < vanaf || d > tot) continue;
+    t[b.speler_id] = (t[b.speler_id] ?? 0) + Number(b.prijs); naam[b.speler_id] = b.spelers?.naam ?? '?';
+  }
+  const max = Math.max(0, ...Object.values(t));
+  const ids = max ? Object.keys(t).filter((id) => t[id] === max).sort() : [];
+  return { ids, namen: ids.map((id) => naam[id]), aantal: max };
+}
+// Seizoen afgesloten: de inloskoning bekendmaken, met een link naar ieders seizoen in cijfers
 async function seizoen(id: string) {
   const { data: z } = await db.from('blaker_seizoenen').select('*').eq('seizoen', id).maybeSingle();
   if (!z || !await eersteKeer(`seizoen:${id}`)) return 0;
+  const { data: sz } = await db.from('seizoenen').select('start,eind').eq('id', id).maybeSingle();
+  const kon = sz ? await inloskoningen(sz.start, sz.eind) : { namen: [] as string[], aantal: 0 };
   const k = (z.klassement ?? []) as { naam: string; aantal: number }[];
-  const top = k.length ? k.filter((x) => x.aantal === k[0].aantal).map((x) => x.naam).join(' en ') : null;
-  return stuur(null, 'blakers', { titel: `👑 Blakerkoning ${id.replace('-', '/')}`, tekst: top ? `${top} met ${k[0].aantal} blakers! In totaal ${z.ingelost} ingelost. Het nieuwe seizoen begint met een schone stand.` : 'Seizoen afgesloten. Het nieuwe seizoen begint met een schone stand.', url: BLAKERS + '#/', tag: `seizoen-${id}` });
+  const meest = k.length ? k.filter((x) => x.aantal === k[0].aantal).map((x) => x.naam).join(' en ') : null;
+  const tekst = [kon.namen.length ? `👑 Inloskoning: ${kon.namen.join(' en ')} (${kon.aantal} ingelost).` : null, meest ? `Meeste blakers: ${meest} (${k[0].aantal}).` : null,
+    `In totaal ${z.ingelost} ingelost. Bekijk je seizoen in cijfers!`].filter(Boolean).join(' ');
+  return stuur(null, 'blakers', { titel: `🏁 Seizoen ${id.replace('-', '/')} afgesloten`, tekst, url: BLAKERS + '#/wrapped/' + id, tag: `seizoen-${id}` });
 }
+// Fotomuur: van goedgekeurde inlosfoto's een kleine versie maken (blijft bewaard als de grote na 60 dagen weg is)
+async function maakDuimen() {
+  const { data } = await db.from('blaker_indieningen').select('foto_pad').eq('status', 'goedgekeurd').is('duim_pad', null).not('foto_pad', 'is', null).limit(40);
+  const paden = [...new Set((data ?? []).map((x) => x.foto_pad as string))].slice(0, 6);
+  let n = 0;
+  for (const pad of paden) {
+    try {
+      const naam = pad.split('/')[1].replace(/\.(jpg|webp)$/, '');
+      const { data: blob, error } = await db.storage.from('bewijzen').download(pad);
+      if (error || !blob) continue;
+      const img = await Image.decode(new Uint8Array(await blob.arrayBuffer()));
+      const f = Math.min(1, 480 / Math.max(img.width, img.height));
+      if (f < 1) img.resize(Math.round(img.width * f), Math.round(img.height * f));
+      const duim = `muur/${naam}.jpg`;
+      const { error: e2 } = await db.storage.from('bewijzen').upload(duim, await img.encodeJPEG(72), { contentType: 'image/jpeg', upsert: true });
+      if (e2) continue;
+      await db.from('blaker_indieningen').update({ duim_pad: duim }).eq('foto_pad', pad);
+      n++;
+    } catch (_) { /* volgende keer opnieuw */ }
+  }
+  return n;
+}
+// Regel van de week/maand: zelfde keuze als in de app
+const periodeNr = (modus: string, datum: string) => (modus === 'week' ? Math.floor((Date.parse(datum + 'T12:00:00Z') - Date.parse('2024-01-01T12:00:00Z')) / (7 * 864e5)) : Number(datum.slice(0, 4)) * 12 + Number(datum.slice(5, 7)) - 1);
 // Dagelijkse blakers-taken: verjaardagsblaker, herinnering aan open blakers, zondagse samenvatting
 async function blakerRonde(vandaag: string, uur: number) {
   const verslag: string[] = [];
   const [, m, d] = vandaag.split('-').map(Number);
+  const dagVdWeek = new Date(vandaag + 'T12:00:00Z').getUTCDay();
+  const duimen = await maakDuimen();
+  if (duimen) verslag.push(`fotomuur: ${duimen}`);
+  const { data: actief } = await db.from('seizoenen').select('id,start').eq('actief', true).maybeSingle();
+  // 0a. Inloskoning gewisseld? (overdag; alleen een melding als er iemand bij komt)
+  if (actief && uur >= 9 && uur <= 22) {
+    const kon = await inloskoningen(actief.start);
+    const { data: vorig } = await db.from('instellingen').select('waarde').eq('sleutel', 'inloskoning_nu').maybeSingle();
+    const oud = (vorig?.waarde ?? {}) as { ids?: string[]; seizoen?: string };
+    if (kon.ids.join(',') !== (oud.ids ?? []).join(',') || oud.seizoen !== actief.id) {
+      await db.from('instellingen').upsert({ sleutel: 'inloskoning_nu', waarde: { ids: kon.ids, seizoen: actief.id } });
+      const nieuw = kon.ids.filter((id) => !(oud.ids ?? []).includes(id));
+      if (vorig && oud.seizoen === actief.id && nieuw.length) {
+        await stuur(null, 'blakers', { titel: '👑 Nieuwe inloskoning', tekst: `${kon.namen.join(' en ')} ${kon.ids.length > 1 ? 'delen' : 'draagt'} nu de kroon met ${kon.aantal} ingelost. Wie lost er in om hem af te pakken?`, url: BLAKERS + '#/', tag: 'inloskoning' });
+        verslag.push('inloskoning');
+      }
+    }
+  }
+  // 0b. Regel van de week (maandag) of maand (de 1e), om 10 uur
+  const { data: rv } = await db.from('instellingen').select('waarde').eq('sleutel', 'regel_van').maybeSingle();
+  const modus = (rv?.waarde ?? 'maand') as string;
+  if (uur >= 10 && ((modus === 'week' && dagVdWeek === 1) || (modus === 'maand' && d === 1))) {
+    const nr = periodeNr(modus, vandaag);
+    const { data: regels } = await db.from('statuten').select('id,tekst,prijs,volgorde').eq('gearchiveerd', false);
+    const lijst = (regels ?? []).sort((a, b) => a.volgorde - b.volgorde || a.id.localeCompare(b.id));
+    if (lijst.length && await eersteKeer(`regel-van:${modus}:${nr}`)) {
+      const r = lijst[nr % lijst.length];
+      const { count } = await db.from('blakers').select('id', { count: 'exact', head: true }).eq('regel_id', r.id).neq('status', 'vervallen').gte('datum', actief?.start ?? '2000-01-01');
+      await stuur(null, 'blakers', { titel: `📜 Regel van de ${modus}`, tekst: `${r.tekst} (${r.prijs}). Dit seizoen ${count ? count + '× gegeven' : 'nog door niemand overtreden'}.`, url: BLAKERS + '#/', tag: 'regel-van' });
+      verslag.push(`regel van de ${modus}`);
+    }
+  }
   // 1. Jarig = blaker (vanaf 8 uur)
   if (uur >= 8) {
     const { data: regel } = await db.from('statuten').select('id,tekst,prijs').eq('gearchiveerd', false).ilike('tekst', 'jarig%').limit(1).maybeSingle();
