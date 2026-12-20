@@ -1216,10 +1216,88 @@
     const leiders = await vraag(sb.from('profielen').select('id').eq('blakercommissie', true).eq('status', 'actief')).catch(() => []);
     const rij = ([href, t, sub]) => h('a', { class: 'rij', href }, h('span', { class: 'groei' }, h('b', { text: t }), h('span', { class: 'sub', text: sub })), h('span', { text: '→' }));
     return [kaart({}, kaartKop('Beheer'), [['#/beheer/toegang', 'Teamleden en toegang', 'uitnodigen, aanvragen, commissieleider aanwijzen'],
-      ['#/beheer/spelers', 'Spelerslijst', 'namen van spelers (voor blakers)'], ['#/beheer/logboek', 'Logboek', 'wie wijzigde wat']].map(rij)),
+      ['#/beheer/spelers', 'Spelerslijst', 'namen van spelers (voor blakers)'], ['#/beheer/logboek', 'Logboek', 'wie wijzigde wat'],
+      st.profiel?.eigenaar ? ['#/beheer/gebruikers', '📊 Gebruikers en verbruik', 'alleen voor de eigenaar: laatst actief, inlogs, Supabase-verbruik'] : null].filter(Boolean).map(rij)),
       leiders.length < 2 ? h('p', { class: 'waarschuwing', text: leiders.length ? 'Er is maar één commissieleider. Die mag daarom ook zijn eigen indieningen en bezwaren afhandelen (zichtbaar voor iedereen). Wijs een tweede aan als je dat liever niet hebt.' : 'Er is nog geen commissieleider. Wijs er minstens twee aan bij Teamleden en toegang.' }) : null,
       blokRegelInstelling(),
       h('p', { class: 'klein uitleg', text: 'Blakers en regels beheert de commissieleider, niet de beheerder.' })];
+  }
+  // Kort seintje "ik ben er" (alleen het tijdstip), voor de gebruikersstatistiek van de eigenaar
+  let laatstGemeld = 0;
+  function ikBenEr() {
+    if (!isTeamlid() || document.visibilityState !== 'visible' || Date.now() - laatstGemeld < 5 * 60e3) return;
+    laatstGemeld = Date.now();
+    sb.rpc('ik_ben_er').then(() => {}, () => {});
+  }
+  document.addEventListener('visibilitychange', ikBenEr);
+
+  // ---------- Eigenaar: gebruikers en Supabase-verbruik ----------
+  const geleden = (t) => {
+    if (!t) return 'nooit';
+    const m = Math.round((Date.now() - new Date(t)) / 60e3);
+    if (m < 5) return 'net nog';
+    if (m < 60) return `${m} min geleden`;
+    if (m < 24 * 60) return `${Math.round(m / 60)} uur geleden`;
+    const d = Math.round(m / 1440);
+    return d === 1 ? 'gisteren' : d < 60 ? `${d} dagen geleden` : new Date(t).toLocaleDateString('nl-NL');
+  };
+  const apparaatVan = (ua = '') => {
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+    const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+    return [br, os].filter(Boolean).join(' op ') || 'onbekend';
+  };
+  const grootte = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
+  const methodeNaam = (m) => (m === 'otp' ? 'code per mail' : m === 'magiclink' ? 'inloglink' : /signup|invite/.test(m) ? 'uitnodiging' : /^pass/.test(m) ? 'wachtwoord' : m);
+  const maat = (el, eig, pct) => { el.style[eig] = `${pct}%`; return el; }; // via CSSOM, past binnen de CSP
+  function meter(label, waarde, max, tekst) {
+    const pct = Math.min(100, (waarde / max) * 100);
+    return h('div', { class: 'meter' }, h('div', { class: 'meter-kop' }, h('b', { text: label }), h('span', { class: 'sub', text: tekst })),
+      h('div', { class: 'meter-balk', role: 'meter', 'aria-valuenow': String(Math.round(pct)), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': label },
+        maat(h('span', { class: pct > 80 ? 'rood' : pct > 50 ? 'oranje' : '' }), 'width', Math.max(pct, 0.8))));
+  }
+  async function paginaGebruikers() {
+    if (!st.profiel?.eigenaar) return kaart({}, h('p', { class: 'leeg', text: 'Deze pagina is alleen voor de eigenaar.' }));
+    const d = await vraag(sb.rpc('gebruikers_statistiek'));
+    const g = d.gebruikers || [];
+    const sorteer = st.gebrSort || 'actief';
+    g.sort((a, b) => (sorteer === 'naam' ? (a.naam || '').localeCompare(b.naam || '') : new Date(b.laatst_actief || 0) - new Date(a.laatst_actief || 0)));
+    const binnen = (u) => g.filter((x) => x.status === 'actief' && x.laatst_actief && Date.now() - new Date(x.laatst_actief) < u * 3600e3).length;
+    const tegel = (n, t) => h('div', { class: 'tegel' }, h('span', { class: 'cijfer', text: String(n) }), h('span', { class: 'sub', text: t }));
+    const pd = d.per_dag || [];
+    const maxDag = Math.max(1, ...pd.map((x) => x.n));
+    const v = d.verbruik || {};
+    const opslag = (v.opslag || []).reduce((t, b) => t + Number(b.bytes), 0);
+    const BUCKET = { bewijzen: 'inlosfoto\'s', backups: 'back-ups', logos: 'logo\'s', publiceer: 'publiceren' };
+    const stip = (t) => { const u = t ? (Date.now() - new Date(t)) / 3600e3 : 1e9; return h('span', { class: 'stip ' + (u < 1 ? 'groen' : u < 24 * 7 ? 'geel' : 'grijs'), 'aria-hidden': 'true' }); };
+    return [
+      h('p', { class: 'klein uitleg', text: 'Alleen jij als eigenaar ziet deze pagina. "Laatst actief" is wanneer iemand de app voor het laatst open had.' }),
+      h('div', { class: 'tegels' }, tegel(st.online || 0, 'nu online'), tegel(binnen(24), 'vandaag actief'), tegel(binnen(24 * 7), 'deze week'),
+        tegel(g.filter((x) => x.status === 'actief').length, 'accounts'), tegel(g.filter((x) => x.push > 0).length, 'met push'), tegel(g.filter((x) => x.wachtwoord).length, 'met wachtwoord')),
+      kaart({}, kaartKop('Actieve gebruikers per dag', 'laatste 30 dagen'),
+        h('div', { class: 'staafjes', role: 'img', 'aria-label': `Actieve gebruikers per dag, hoogste ${maxDag}` }, pd.map((x) => maat(h('span', { class: 'staaf', title: `${new Date(x.dag).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })}: ${x.n}` }), 'height', Math.max(4, (x.n / maxDag) * 100)))),
+        h('div', { class: 'staaf-as' }, h('span', { text: pd[0] ? KORT(pd[0].dag) : '' }), h('span', { text: 'vandaag' }))),
+      kaart({}, kaartKop('Gebruikers', `${g.length}`),
+        h('div', { class: 'keuze', role: 'group', 'aria-label': 'Sorteren' }, [['actief', 'Laatst actief'], ['naam', 'Naam']].map(([k, l]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(sorteer === k), text: l, onclick: () => { st.gebrSort = k; toon(); } }))),
+        g.map((u) => h('details', { class: 'gebruiker' + (u.status !== 'actief' ? ' uit' : '') },
+          h('summary', {}, stip(u.laatst_actief), h('span', { class: 'groei' }, h('b', { text: (u.naam || u.email) + (u.eigenaar ? ' ⭐' : '') }),
+            h('span', { class: 'sub', text: [u.status !== 'actief' ? 'geblokkeerd' : geleden(u.laatst_actief), apparaatVan(u.apparaat || '')].join(' · ') })),
+            h('span', { class: 'sub', text: `${u.dagen30}/30 d` })),
+          h('dl', { class: 'gegevens' },
+            [['E-mail', u.email], ['Rol', [u.rol, u.blakercommissie ? 'commissieleider' : null, u.eigenaar ? 'eigenaar' : null].filter(Boolean).join(', ')],
+              ['Speler gekoppeld', u.gekoppeld ? 'ja' : 'nee'], ['Account sinds', new Date(u.aangemaakt).toLocaleDateString('nl-NL')],
+              ['Laatste inlog', u.laatste_inlog ? `${geleden(u.laatste_inlog)}${u.methode ? ' met ' + methodeNaam(u.methode) : ''}` : 'nooit'],
+              ['Wachtwoord', u.wachtwoord ? 'ingesteld' : 'nee (logt in met code)'], ['Ingelogde apparaten', String(u.sessies)], ['Pushmeldingen', u.push ? `aan op ${u.push} apparaat${u.push > 1 ? 'en' : ''}` : 'uit'],
+              ['Actief laatste 30 dagen', `${u.dagen30} dag${u.dagen30 === 1 ? '' : 'en'}`], ['Bijdragen', `${u.gegeven} blakers gegeven · ${u.indieningen} inlosfoto's · ${u.proosten} proosten`]]
+              .flatMap(([k, w]) => [h('dt', { text: k }), h('dd', { text: w })]))))),
+      kaart({}, kaartKop('Supabase-verbruik', 'gratis abonnement'),
+        meter('Database', v.db_bytes || 0, 500e6, `${grootte(v.db_bytes || 0)} van 500 MB`),
+        meter('Bestandsopslag', opslag, 1e9, `${grootte(opslag)} van 1 GB`),
+        h('div', { class: 'klein' }, (v.opslag || []).map((b) => h('div', { class: 'rij dun' }, h('span', { class: 'groei', text: BUCKET[b.bucket] || b.bucket }), h('span', { class: 'sub', text: `${b.n} bestanden · ${grootte(Number(b.bytes))}` })))),
+        h('div', { class: 'tegels klein-tegels' }, tegel(v.rijen?.blakers ?? 0, 'blakers'), tegel(v.rijen?.indieningen ?? 0, 'indieningen'), tegel(v.rijen?.berichten ?? 0, 'berichten'), tegel(v.rijen?.pushapparaten ?? 0, 'pushapparaten')),
+        h('p', { class: 'klein', text: `Functie-aanroepen: ${v.functies_6u ?? 0} in de laatste 6 uur (≈ ${Math.round((v.functies_6u ?? 0) * 4 * 30)} per maand, limiet 500.000). Geplande taken: ${v.cron_24u ?? 0} keer gedraaid in 24 uur${v.cron_fouten_24u ? `, ${v.cron_fouten_24u} mislukt ⚠️` : ', geen fouten'}.` }),
+        h('p', { class: 'klein uitleg', text: 'Dataverkeer (limiet 5 GB per maand) is hier niet te meten; dat staat in het Supabase-dashboard onder Usage. Na een week zonder enige activiteit zet Supabase een gratis project op pauze; met dagelijks gebruik gebeurt dat niet.' }),
+        d.aanvragen_open ? h('a', { class: 'kaart rij', href: '#/beheer/toegang' }, h('b', { class: 'groei', text: `${d.aanvragen_open} open toegangsaanvra${d.aanvragen_open > 1 ? 'gen' : 'ag'}` }), h('span', { text: '→' })) : null),
+    ];
   }
   function blokRegelInstelling() {
     const nu = st.instellingen.regel_van ?? 'maand';
@@ -1276,7 +1354,7 @@
     [/^$/, paginaBlakers, 'Blakers'], [/^indienen$/, paginaIndienen, 'Indienen'], [/^(indieningen|beoordelen)$/, paginaBeoordelen, 'Indieningen'],
     [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
     [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
-    [/^beheer$/, paginaBlakerBeheer, 'Beheer'], [/^beheer\/toegang$/, paginaToegang, 'Teamleden en toegang'], [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'],
+    [/^beheer$/, paginaBlakerBeheer, 'Beheer'], [/^beheer\/toegang$/, paginaToegang, 'Teamleden en toegang'], [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'], [/^beheer\/gebruikers$/, paginaGebruikers, 'Gebruikers en verbruik'],
     [/^(beheer[/])?logboek$/, paginaLogboek, 'Logboek'], [/^mijn$/, paginaMijn, 'Mijn blakers'], [/^seizoen$/, paginaSeizoen, 'Seizoen afsluiten'],
     [/^muur$/, paginaMuur, 'Fotomuur'], [/^wrapped(?:\/(\d{4}-\d{4}))?$/, paginaWrapped, 'Mijn seizoen'],
   ];
@@ -1339,6 +1417,7 @@
     await toon();
     herstelMeldingen();
     startOnline();
+    ikBenEr();
   }
   // Wie is er nu online: alleen het aantal, geen namen. Via Supabase Realtime (presence); niets wordt opgeslagen.
   let onlineKanaal = null;

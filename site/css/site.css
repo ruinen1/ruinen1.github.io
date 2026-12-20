@@ -416,3 +416,26 @@ details.uitklap[open] { display: flex; flex-direction: column; gap: 10px; }
 .inlog-adres .linkknop { padding: 0; white-space: nowrap; }
 .inlog form { display: flex; flex-direction: column; gap: 10px; }
 .inlog form .knop, .inlog > .knop { width: 100%; }
+/* Eigenaar: gebruikers en verbruik */
+.tegels:has(> .tegel:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.klein-tegels .tegel { background: var(--grond); }
+.stip.geel { background: var(--geel); } .stip.grijs { background: var(--lijn); }
+.staafjes { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-top: 8px; }
+.staaf { flex: 1; background: var(--blauw); border-radius: 3px 3px 0 0; min-width: 3px; opacity: .85; }
+.staaf-as { display: flex; justify-content: space-between; font-size: 11px; color: var(--stil); margin-top: 4px; }
+details.gebruiker { border-top: 1px solid var(--lijn); }
+details.gebruiker summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; list-style: none; }
+details.gebruiker summary::-webkit-details-marker { display: none; }
+details.gebruiker summary .groei { display: flex; flex-direction: column; min-width: 0; }
+details.gebruiker.uit { opacity: .6; }
+dl.gegevens { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 12px 22px; font-size: 13px; }
+dl.gegevens dt { color: var(--stil); }
+dl.gegevens dd { margin: 0; overflow-wrap: anywhere; }
+.meter { margin: 8px 0 12px; }
+.meter-kop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.meter-balk { height: 10px; background: var(--grond); border-radius: 6px; overflow: hidden; }
+.meter-balk span { display: block; height: 100%; background: var(--groen); border-radius: 6px; }
+.meter-balk span.oranje { background: #E8900C; } .meter-balk span.rood { background: var(--rood); }
+.rij.dun { padding: 4px 0; }
+.tegels.klein-tegels { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+details.gebruiker summary > .sub { white-space: nowrap; }
