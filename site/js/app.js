@@ -628,7 +628,7 @@
     const perSpeler = {}; open.forEach((b) => { perSpeler[b.speler_id] = (perSpeler[b.speler_id] || 0) + Number(b.prijs); });
     const mijnOpen = open.filter((b) => b.speler_id === ik).length;
     const kon = inloskoningen(blakers, seizoenVanaf(seizoenen));
-    st.koningen = kon.ids;
+    st.koningen = kon.ids.length === 1 || kon.aantal >= 2 ? kon.ids : [];   // kroon in lijsten alleen bij een echte koning
     const blokken = [blokPushOproep()];
     // Bierteller: dit seizoen
     const vanaf = seizoenen[0]?.start || `${new Date().getFullYear() - (new Date().getMonth() < 6 ? 1 : 0)}-07-01`;
@@ -708,17 +708,31 @@
     blokken.push(blokRegelVanNu(regels, blakers, vanaf));
     blokken.push(...tussen);
     if (isCommissie() && regels.length) blokken.push(h('a', { class: 'knop geef-knop', href: '#/geven' }, '➕ Blaker geven'));
-    const lijst = (b) => h('div', { class: 'rij' },
-      h('span', {}, h('b', { text: naamK(b.speler_id) }), h('span', { class: 'sub' }, `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}${b.gegeven_door ? ' · door ' + b.gegeven_door : ''}${bezwaarVan(b) ? ' · bezwaar ' + bezwaarVan(b).status : ''}`, b.status === 'open' ? [' · ', openLabel(b)] : null)),
-      b.foto_pad && fotoUrl[b.foto_pad] ? h('a', { href: fotoUrl[b.foto_pad], target: '_blank', rel: 'noopener', class: 'duimnagel', title: 'Foto bekijken' }, h('img', { src: fotoUrl[b.foto_pad], alt: 'Foto bij de blaker' })) : null,
-      b.status === 'ingelost' ? proostKnop(b, proosten) : null,
-      isCommissie() && b.speler_id !== ik ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Status wijzigen', text: `${b.status} ▾`,
-        onclick: () => wijzigStatus(b) })
-        : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }),
-      isCommissie() && b.speler_id !== ik ? h('button', { class: 'prullenbak', type: 'button', 'aria-label': `Blaker van ${spelerNaam(b.speler_id)} verwijderen`, title: 'Verwijderen', onclick: () => verwijderBlaker(b) }, '🗑') : null);
-    blokken.push(kaart({}, kaartKop('Alle blakers', `${blakers.length}`), blakers.length ? blakers.slice(0, 15).map(lijst) : h('p', { class: 'leeg', text: 'Nog geen blakers.' }),
-      blakers.length > 15 ? h('details', { class: 'uitklap' }, h('summary', { text: `Ouder (${blakers.length - 15})` }), blakers.slice(15).map(lijst)) : null,
-      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om de status te wijzigen (je kiest en bevestigt in een venster). Met 🗑 verwijder je een blaker helemaal (bijvoorbeeld per ongeluk gegeven). Je eigen blakers kun je niet zelf wijzigen.' }) : null));
+    const kortDatum = (d) => { const x = new Date(d); return x.toLocaleDateString('nl-NL', x.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }); };
+    const nuttig = (b) => {   // toelichting en 'door' alleen als ze iets toevoegen
+      const t = (b.toelichting || '').trim();
+      const toel = t && !/^overgenomen uit de lijst/i.test(t) && !(b.reden || '').toLowerCase().includes(t.toLowerCase()) ? t : null;
+      const door = b.gegeven_door && !/oude lijst/i.test(b.gegeven_door) ? b.gegeven_door : null;
+      return [kortDatum(b.datum), toel, door ? 'door ' + door : null, bezwaarVan(b) ? 'bezwaar ' + bezwaarVan(b).status : null].filter(Boolean).join(' · ');
+    };
+    const magWijzigen = (b) => isCommissie() && b.speler_id !== ik;
+    const lijst = (b) => h('div', { class: 'blakerrij' + (b.status === 'open' ? '' : ' gedaan') },
+      h('span', { class: 'tekst' }, h('b', { text: naamK(b.speler_id) }), h('span', { class: 'reden', text: b.reden }),
+        h('span', { class: 'sub' }, nuttig(b), b.status === 'open' ? [' · ', openLabel(b)] : null)),
+      h('span', { class: 'extra' },
+        b.foto_pad && fotoUrl[b.foto_pad] ? h('a', { href: fotoUrl[b.foto_pad], target: '_blank', rel: 'noopener', class: 'duimnagel', title: 'Foto bekijken' }, h('img', { src: fotoUrl[b.foto_pad], alt: 'Foto bij de blaker' })) : null,
+        b.status === 'ingelost' ? proostKnop(b, proosten) : null),
+      magWijzigen(b) ? h('button', { class: 'etiket tik status' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Status wijzigen', text: `${b.status} ▾`, onclick: () => wijzigStatus(b) })
+        : h('span', { class: 'etiket status' + BLAKER_KLEUR[b.status], text: b.status }));
+    // Open bovenaan (oudste eerst), daarna de rest (nieuwste eerst)
+    const openL = blakers.filter((b) => b.status === 'open').sort((a, b) => (a.aangemaakt_op || a.datum).localeCompare(b.aangemaakt_op || b.datum));
+    const klaarL = blakers.filter((b) => b.status !== 'open');
+    blokken.push(kaart({}, kaartKop('Alle blakers', `${openL.length} open · ${blakers.length} totaal`),
+      blakers.length ? null : h('p', { class: 'leeg', text: 'Nog geen blakers.' }),
+      openL.length ? [h('h3', { class: 'label lijstkop', text: `Open (${openL.length})` }), openL.map(lijst)] : null,
+      klaarL.length ? [h('h3', { class: 'label lijstkop', text: 'Ingelost en vervallen' }), klaarL.slice(0, 8).map(lijst),
+        klaarL.length > 8 ? h('details', { class: 'uitklap' }, h('summary', { text: `Eerder (${klaarL.length - 8})` }), klaarL.slice(8).map(lijst)) : null] : null,
+      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om de status te wijzigen of een blaker te verwijderen; je kiest en bevestigt in een venster. Je eigen blakers kun je niet zelf wijzigen.' }) : null));
     blokken.push(...vj.filter((k) => k.classList.contains('vj-leeg')));
     blokken.push(h('div', { class: 'raster2 snelknoppen' }, h('a', { class: 'kaart rij', href: '#/muur' }, h('b', { class: 'groei', text: '📸 Fotomuur' }), h('span', { text: '→' })),
       h('a', { class: 'kaart rij', href: '#/wrapped' }, h('b', { class: 'groei', text: '🎁 Mijn seizoen' }), h('span', { text: '→' }))));
@@ -760,7 +774,8 @@
         h('p', {}, h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')}`),
         h('div', { class: 'statuskeuzes', role: 'group', 'aria-label': 'Nieuwe status' }, opties),
         h('p', { class: 'klein uitleg', text: 'Het hele team krijgt een melding van de wijziging.' }),
-        h('div', { class: 'knoppen' }, h('button', { class: 'knop stil', type: 'button', text: 'Annuleren', onclick: () => dlg.close() }), knop)));
+        h('div', { class: 'knoppen' }, h('button', { class: 'knop stil', type: 'button', text: 'Annuleren', onclick: () => dlg.close() }), knop),
+        h('button', { class: 'linkknop gevaar-link', type: 'button', text: '🗑 Blaker helemaal verwijderen…', onclick: () => { dlg.close(); verwijderBlaker(b); } })));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg); dlg.showModal();
   }
@@ -787,7 +802,7 @@
   function proostKnop(b, proosten) {
     const van = proosten.filter((p) => p.blaker_id === b.id);
     const ikOok = van.some((p) => p.profiel_id === st.profiel?.id);
-    return h('button', { class: 'proost' + (ikOok ? ' aan' : ''), type: 'button', 'aria-pressed': String(ikOok), 'aria-label': `Proosten (${van.length})`, text: `🍻 ${van.length || ''}`.trim(), onclick: async () => {
+    return h('button', { class: 'proost' + (ikOok ? ' aan' : '') + (van.length ? '' : ' leeg'), type: 'button', 'aria-pressed': String(ikOok), 'aria-label': `Proosten (${van.length})`, text: `🍻 ${van.length || ''}`.trim(), onclick: async () => {
       try {
         if (ikOok) await vraag(sb.from('blaker_proosten').delete().eq('blaker_id', b.id).eq('profiel_id', st.profiel.id));
         else await vraag(sb.from('blaker_proosten').insert({ blaker_id: b.id }));
@@ -809,7 +824,7 @@
     ]);
     const vanaf = seizoenen[0]?.start || '2000-01-01';
     const mijn = alle.filter((b) => b.speler_id === ik);
-    st.koningen = inloskoningen(alle, seizoenVanaf(seizoenen)).ids;
+    { const k = inloskoningen(alle, seizoenVanaf(seizoenen)); st.koningen = k.ids.length === 1 || k.aantal >= 2 ? k.ids : []; }
     const dit = mijn.filter((b) => b.datum >= vanaf && b.status !== 'vervallen');
     const open = mijn.filter((b) => b.status === 'open');
     const tegel = (n, t) => h('div', { class: 'tel' }, h('span', { class: 'cijfer', text: n }), h('span', { class: 'sub', text: t }));
