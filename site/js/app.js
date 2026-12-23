@@ -725,6 +725,12 @@
   }
   // Blaker helemaal verwijderen: alleen na het typen van VERWIJDEREN; het hele team krijgt een melding
   function verwijderBlaker(b) {
+    bevestigVerwijderen({ titel: '🗑 Blaker verwijderen?', wat: [h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.status}`],
+      uitleg: 'De blaker verdwijnt helemaal, met de bijbehorende inlosfoto, bezwaren en proosten. Dit kan niet ongedaan worden gemaakt. Het hele team krijgt een melding en het staat in het logboek. Wil je hem alleen laten vervallen? Tik dan op het label.',
+      actie: (w) => sb.rpc('verwijder_blaker', { p_id: b.id, p_bevestiging: w }), klaar: 'Blaker verwijderd' });
+  }
+  // Algemeen venster: pas na het typen van VERWIJDEREN gaat de rode knop aan
+  function bevestigVerwijderen({ titel, wat, uitleg, actie, klaar, na }) {
     const veld = h('input', { type: 'text', id: 'verwijder-bevestig', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'VERWIJDEREN' });
     const knop = h('button', { class: 'knop gevaar', type: 'submit', text: 'Definitief verwijderen', disabled: true });
     veld.addEventListener('input', () => { knop.disabled = veld.value.trim() !== 'VERWIJDEREN'; });
@@ -733,12 +739,10 @@
         e.preventDefault();
         if (veld.value.trim() !== 'VERWIJDEREN') return;
         knop.disabled = true;
-        try { await vraag(sb.rpc('verwijder_blaker', { p_id: b.id, p_bevestiging: veld.value.trim() })); dlg.close(); melding('Blaker verwijderd'); toon(); }
+        try { await vraag(actie(veld.value.trim())); dlg.close(); if (na) await na(); open.speler = null; melding(klaar); toon(); }
         catch (err) { knop.disabled = false; melding(err.message); }
       } },
-        h('h2', { id: 'verwijder-titel', text: '🗑 Blaker verwijderen?' }),
-        h('p', {}, h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.status}`),
-        h('p', { class: 'klein', text: 'De blaker verdwijnt helemaal, met de bijbehorende inlosfoto, bezwaren en proosten. Dit kan niet ongedaan worden gemaakt. Het hele team krijgt een melding en het staat in het logboek. Wil je hem alleen laten vervallen? Tik dan op het label.' }),
+        h('h2', { id: 'verwijder-titel', text: titel }), h('p', {}, wat), h('p', { class: 'klein', text: uitleg }),
         h('label', { class: 'veld', for: 'verwijder-bevestig' }, 'Typ VERWIJDEREN om te bevestigen', veld),
         h('div', { class: 'knoppen' }, h('button', { class: 'knop stil', type: 'button', text: 'Annuleren', onclick: () => dlg.close() }), knop)));
     dlg.addEventListener('close', () => dlg.remove());
@@ -931,7 +935,11 @@
 
   async function paginaSpelers() {
     if (!isBeheerder()) return paginaInloggen();
-    const spelers = await vraag(sb.from('spelers').select('*').order('actief', { ascending: false }).order('naam'));
+    const [spelers, metBlakers, metAccount] = await Promise.all([
+      vraag(sb.from('spelers').select('*').order('actief', { ascending: false }).order('naam')),
+      vraag(sb.from('blakers').select('speler_id')).then((l) => new Set(l.map((x) => x.speler_id))).catch(() => new Set()),
+      vraag(sb.from('profielen').select('speler_id')).then((l) => new Set(l.map((x) => x.speler_id).filter(Boolean))).catch(() => new Set()),
+    ]);
     const naam = h('input', { type: 'text', id: 'sp-naam', maxlength: 60 });
     const schakel = (s, veld, label) => h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(!!s[veld]), 'aria-label': `${s.naam}: ${label}`,
       onclick: async () => { await vraag(sb.from('spelers').update({ [veld]: !s[veld] }).eq('id', s.id)); await laadGebruiker(); toon(); } }, h('span'));
@@ -943,11 +951,18 @@
           if (gelijk && !confirm(`Er is al een speler '${gelijk.naam}'${gelijk.actief ? '' : ' (niet actief)'}. Toch een nieuwe toevoegen?`)) return;
           await vraag(sb.from('spelers').insert({ naam: naam.value.trim() })); await laadGebruiker(); toon();
         } })),
-      kaart({}, kaartKop('Spelers', 'actief · gast'), h('p', { class: 'klein', text: 'Niet-actieve spelers en gasten tellen niet mee voor de verjaardagsblaker.' }),
+      kaart({}, kaartKop('Spelers', 'actief · gast'), h('p', { class: 'klein', text: 'Niet-actieve spelers en gasten tellen niet mee voor de verjaardagsblaker. Met 🗑 verwijder je een speler; heeft hij blakers of een account, zet hem dan op niet actief.' }),
         spelers.map((s) => {
           const rij = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: s.naam }), h('span', { class: 'sub', text: [s.functie, s.aangemaakt_door === 'ophaaltaak' ? 'automatisch' : null, s.verjaardag_dag ? '🎂 ' + verjaardagTekst(s) : null].filter(Boolean).join(' · ') })),
             h('span', { class: 'knoppen' }, schakel(s, 'actief', 'actief'), schakel(s, 'gast', 'gast')),
-            icoonKnop(ICOON.potlood, `${s.naam} bewerken`, () => { open.speler = open.speler === s.id ? null : s.id; toon(); }));
+            icoonKnop(ICOON.potlood, `${s.naam} bewerken`, () => { open.speler = open.speler === s.id ? null : s.id; toon(); }),
+            h('button', { class: 'prullenbak', type: 'button', 'aria-label': `${s.naam} verwijderen`, title: 'Verwijderen', onclick: () => {
+              if (metBlakers.has(s.id)) return melding(`${s.naam} heeft blakers en kan niet worden verwijderd. Zet hem op niet actief.`);
+              if (metAccount.has(s.id)) return melding(`Aan ${s.naam} is een account gekoppeld; verwijderen kan niet. Zet hem op niet actief.`);
+              bevestigVerwijderen({ titel: '🗑 Speler verwijderen?', wat: [h('b', { text: s.naam })],
+                uitleg: 'De speler verdwijnt uit de spelerslijst. Het team krijgt een melding en het staat in het logboek. Heeft hij nog wedstrijdgegevens van de oude teamsite, dan weigert de app en kun je hem op niet actief zetten.',
+                actie: (w) => sb.rpc('verwijder_speler', { p_id: s.id, p_bevestiging: w }), klaar: 'Speler verwijderd', na: laadGebruiker });
+            } }, '🗑'));
           if (open.speler !== s.id) return rij;
           const naamVeld = h('input', { type: 'text', value: s.naam, maxlength: 60, 'aria-label': 'Naam' });
           const [kiezer, waarde] = verjaardagKiezer(s, 'vj-' + s.id);
