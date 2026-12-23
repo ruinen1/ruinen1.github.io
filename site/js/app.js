@@ -188,7 +188,17 @@
   }
   const WEEKDAGEN = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
   // ---------- Pushmeldingen ----------
-  const SOORTEN_MELDING = [['blakers', 'Blakers: nieuwe blakers, indieningen, bezwaren en beslissingen']];
+  const SOORTEN_MELDING = [
+    ['blaker_nieuw', '🍺 Nieuwe blakers', 'wie er een blaker krijgt'],
+    ['inlossen', '📸 Inlossingen', 'foto ingediend, goed- of afgekeurd'],
+    ['bezwaar', '⚖️ Bezwaren', 'nieuw bezwaar en de beslissing'],
+    ['wijziging', '✏️ Wijzigingen door de commissie', 'status aangepast of blaker verwijderd'],
+    ['verjaardag', '🎂 Verjaardagen', 'wie er jarig is, verjaardag gewijzigd'],
+    ['koning', '👑 Inloskoning', 'als iemand de kroon pakt'],
+    ['regels', '📜 Regels en seizoen', 'regel gewijzigd, regel van de week/maand, seizoen afgesloten'],
+    ['overzicht', '📊 Weekoverzicht', 'zondagavond'],
+    ['herinnering', '⏰ Herinneringen voor jou', 'je eigen open blakers, verjaardag invullen'],
+  ];
   const naarBytes = (b64) => { const p = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); };
   const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   async function blokMeldingen() {
@@ -205,6 +215,7 @@
     if (!sub || !rij) {
       if (Notification.permission === 'denied') return kaart({}, kop, h('p', { class: 'klein', text: 'Je hebt meldingen voor deze site geblokkeerd. Zet ze aan in de instellingen van je telefoon of browser, en kom dan hier terug.' }));
       return kaart({}, kop, h('p', { class: 'klein', text: 'Krijg een seintje bij een nieuwe blaker, een indiening, een bezwaar en de beslissing erover. Per telefoon aan te zetten.' }),
+        h('p', { class: 'klein uitleg', text: 'Te veel meldingen? Na het aanzetten kies je zelf per soort welke je wilt krijgen; de rest blijft gewoon in de lijst in de app staan.' }),
         h('button', { class: 'knop', text: 'Meldingen aanzetten', onclick: async (e) => {
           e.target.disabled = true;
           try {
@@ -223,9 +234,14 @@
       try { await vraag(sb.from('push_abonnementen').update({ soorten: nieuw }).eq('endpoint', rij.endpoint)); toon(); } catch (e) { melding(e.message); }
     };
     bewaar('r1-push', '1');
+    const aantalAan = SOORTEN_MELDING.filter(([k]) => rij.soorten.includes(k)).length;
+    const alles = async (aan) => { try { await vraag(sb.from('push_abonnementen').update({ soorten: aan ? SOORTEN_MELDING.map(([k]) => k) : [] }).eq('endpoint', rij.endpoint)); toon(); } catch (e) { melding(e.message); } };
     return kaart({}, kop, h('p', { class: 'status-goed', text: '✅ Meldingen staan aan op dit apparaat' }),
-      SOORTEN_MELDING.map(([k, label]) => h('div', { class: 'rij' }, h('span', { class: 'groei klein-tekst', text: label }),
+      h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Welke meldingen wil je?' }), h('span', { class: 'sub', text: `${aantalAan} van ${SOORTEN_MELDING.length} aan · alles blijft ook in de lijst in de app staan` })),
+        h('button', { class: 'linkknop', type: 'button', text: aantalAan === SOORTEN_MELDING.length ? 'Alles uit' : 'Alles aan', onclick: () => alles(aantalAan !== SOORTEN_MELDING.length) })),
+      SOORTEN_MELDING.map(([k, label, uitleg]) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('span', { class: 'klein-tekst', text: label }), h('span', { class: 'sub', text: uitleg })),
         h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(rij.soorten.includes(k)), 'aria-label': label, onclick: () => zet(k) }, h('span')))),
+      h('p', { class: 'klein uitleg', text: '🔐 Meldingen over inloggen met je wachtwoord (en voor beheerders: toegangsaanvragen) krijg je altijd.' }),
       h('div', { class: 'knoppen' },
         h('button', { class: 'knop stil klein-knop', text: 'Stuur testmelding', onclick: async () => {
           const { data, error } = await sb.functions.invoke('meldingen', { body: { actie: 'test' } });
@@ -436,10 +452,17 @@
   const naamK = (id) => spelerNaam(id) + ((st.koningen || []).includes(id) ? ' 👑' : '');
   const seizoenVanaf = (seizoenen) => seizoenen.find((z) => z.actief)?.start || `${new Date().getFullYear() - (new Date().getMonth() < 6 ? 1 : 0)}-07-01`;
   // Badges (worden telkens uit de gegevens berekend; er wordt niets extra opgeslagen)
-  function badges(sid, profielId, { blakers, proosten, bezwaren, vanaf }) {
+  function badges(sid, profielId, { blakers, proosten, bezwaren, vanaf, indieningen = [] }) {
     const mijn = blakers.filter((b) => b.speler_id === sid);
     const ditS = blakers.filter((b) => b.datum >= vanaf && b.status !== 'vervallen').sort((a, b) => (a.aangemaakt_op || a.datum).localeCompare(b.aangemaakt_op || b.datum));
     const ingelost = mijn.filter((b) => b.status === 'ingelost');
+    const geldig = mijn.filter((b) => b.status !== 'vervallen');
+    const mijnInd = indieningen.filter((i) => i.speler_id === sid);
+    const fotos = {}; mijnInd.filter((i) => i.status === 'goedgekeurd').forEach((i) => { const k = i.foto_pad || i.duim_pad || i.id; fotos[k] = (fotos[k] || 0) + 1; });
+    const perDag = {}; geldig.forEach((b) => { perDag[b.datum] = (perDag[b.datum] || 0) + 1; });
+    const weken = [...new Set(geldig.map((b) => periodeNr('week', b.datum)))].sort((a, b) => a - b);
+    let reeks = weken.length ? 1 : 0;
+    for (let i = 1, r = 1; i < weken.length; i++) { r = weken[i] === weken[i - 1] + 1 ? r + 1 : 1; reeks = Math.max(reeks, r); }
     return [
       ['👑', 'Inloskoning', 'De meeste blakers ingelost dit seizoen', inloskoningen(blakers, vanaf).ids.includes(sid)],
       ['🧼', 'Schone lei', 'Niets open en 30 dagen geen nieuwe blaker', !mijn.some((b) => b.status === 'open') && !mijn.some((b) => b.status !== 'vervallen' && Date.now() - new Date(b.aangemaakt_op || b.datum).getTime() < 30 * DAG)],
@@ -448,13 +471,28 @@
       ['💯', 'Tientje', '10 blakers ingelost (in totaal)', ingelost.reduce((t, b) => t + Number(b.prijs), 0) >= 10],
       ['🍻', 'Proostmeester', '10 keer geproost op andermans inlossing', proosten.filter((p) => p.profiel_id === profielId).length >= 10],
       ['⚖️', 'Advocaat', 'Een bezwaar gewonnen', bezwaren.some((z) => z.speler_id === sid && z.status === 'toegekend')],
-    ].map(([icoon, naam, uitleg, gehaald]) => ({ icoon, naam, uitleg, gehaald }));
+      ['🎂', 'Jarige Job', 'Een verjaardagsblaker ingelost', ingelost.some((b) => /^jarig/i.test(b.reden || '') || /verjaardag/i.test(b.gegeven_door || ''))],
+      ['🏃', 'Bliksem', 'Een blaker binnen 1 uur ingelost', ingelost.some((b) => b.ingelost_op && new Date(b.ingelost_op) - new Date(b.aangemaakt_op) < 36e5)],
+      ['💸', 'Royaal', 'In één keer 5 blakers of meer ingelost', Object.values(fotos).some((n) => n >= 5)],
+      ['📸', 'Fotograaf', '5 inlosfoto\'s goedgekeurd', Object.keys(fotos).length >= 5],
+      ['🥂', 'Populair', 'Een inlossing waar 5 mensen op proostten', ingelost.some((b) => proosten.filter((p) => p.blaker_id === b.id).length >= 5)],
+      ['🦉', 'Nachtbraker', 'Een inlosfoto ingediend tussen 0 en 5 uur \'s nachts', mijnInd.some((i) => i.ingediend_op && new Date(i.ingediend_op).getHours() < 5)],
+      ['🎄', 'Kerstblaker', 'Een blaker gekregen met kerst (24 t/m 26 december)', geldig.some((b) => /-12-2[456]$/.test(b.datum))],
+      ['🎯', 'Hattrick', 'Drie blakers op één dag', Object.values(perDag).some((n) => n >= 3), true],
+      ['🐢', 'Slak', 'Een blaker die meer dan 30 dagen openstond', mijn.some((b) => (b.status === 'open' && dagenOpen(b) > 30) || (b.ingelost_op && new Date(b.ingelost_op) - new Date(b.aangemaakt_op) > 30 * DAG)), true],
+      ['🔁', 'Vaste klant', 'Vier weken achter elkaar een blaker', reeks >= 4, true],
+    ].map(([icoon, naam, uitleg, gehaald, schande]) => ({ icoon, naam, uitleg, gehaald, schande: !!schande }));
   }
   function blokBadges(lijst) {
-    const n = lijst.filter((b) => b.gehaald).length;
-    return kaart({}, kaartKop('🏅 Badges', `${n} van ${lijst.length}`), h('div', { class: 'badges' }, lijst.map((b) => h('div', { class: 'badge' + (b.gehaald ? ' aan' : ''), title: b.uitleg },
-      h('span', { class: 'icoon', 'aria-hidden': 'true', text: b.icoon }), h('b', { text: b.naam }), h('span', { class: 'sub', text: b.gehaald ? '✓ behaald' : b.uitleg })))));
+    const tegel = (b) => h('div', { class: 'badge' + (b.gehaald ? ' aan' : '') + (b.schande ? ' schande' : ''), title: b.uitleg },
+      h('span', { class: 'icoon', 'aria-hidden': 'true', text: b.icoon }), h('b', { text: b.naam }), h('span', { class: 'sub', text: b.gehaald ? (b.schande ? '😬 helaas behaald' : '✓ behaald') : b.uitleg }));
+    const wel = lijst.filter((b) => b.gehaald), niet = lijst.filter((b) => !b.gehaald);
+    return kaart({}, kaartKop('🏅 Badges', `${wel.length} van ${lijst.length}`),
+      wel.length ? h('div', { class: 'badges' }, wel.map(tegel)) : h('p', { class: 'leeg', text: 'Nog geen badges. Kijk hieronder hoe je ze haalt.' }),
+      niet.length ? h('details', { class: 'uitklap' }, h('summary', { text: `Nog te halen (${niet.length})` }), h('div', { class: 'badges' }, niet.map(tegel))) : null,
+      h('p', { class: 'klein uitleg', text: 'Rode badges zijn schandbadges: die wil je liever niet hebben 😉' }));
   }
+
   // Regel van de week of maand: de regels om de beurt, voor iedereen dezelfde
   const periodeNr = (modus, datum) => (modus === 'week' ? Math.floor((Date.parse(datum + 'T12:00:00Z') - Date.parse('2024-01-01T12:00:00Z')) / (7 * DAG)) : Number(datum.slice(0, 4)) * 12 + Number(datum.slice(5, 7)) - 1);
   function regelVanNu(regels) {
@@ -504,11 +542,12 @@
   async function paginaWrapped(sz) {
     if (!isTeamlid()) return paginaInloggen();
     const ik = st.profiel.speler_id;
-    const [seizoenen, blakers, proosten, bezwaren] = await Promise.all([
+    const [seizoenen, blakers, proosten, bezwaren, indieningen] = await Promise.all([
       vraag(sb.from('seizoenen').select('*').order('start', { ascending: false })),
       vraag(sb.from('blakers').select('*')),
       vraag(sb.from('blaker_proosten').select('blaker_id,profiel_id')).catch(() => []),
       vraag(sb.from('blaker_bezwaren').select('speler_id,status')).catch(() => []),
+      vraag(sb.from('blaker_indieningen').select('speler_id,status,foto_pad,duim_pad,ingediend_op,id').eq('speler_id', ik || '00000000-0000-0000-0000-000000000000')).catch(() => []),
     ]);
     const s = seizoenen.find((z) => z.id === sz) || seizoenen.find((z) => z.actief) || seizoenen[0];
     if (!s) return kaart({}, h('p', { class: 'leeg', text: 'Er is nog geen seizoen.' }));
@@ -553,7 +592,7 @@
     const meest = Object.entries(perSpeler).sort((a, b) => b[1] - a[1])[0];
     blokken.push(vak('w9', 'Het team', `🍺 ${som(blakers.filter((b) => b.status === 'ingelost' && ingelostDatum(b) >= s.start && ingelostDatum(b) <= tot))} ingelost`,
       [kon.ids.length ? `👑 Inloskoning: ${kon.ids.map(spelerNaam).join(' & ')} (${kon.aantal})` : null, meest ? `Meeste blakers: ${Object.keys(perSpeler).filter((id) => perSpeler[id] === meest[1]).map(spelerNaam).join(' & ')} (${meest[1]})` : null, `${som(team)} blakers in totaal`].filter(Boolean).join(' · ')));
-    if (ik && s.actief) blokken.push(blokBadges(badges(ik, st.profiel.id, { blakers, proosten, bezwaren, vanaf: s.start })));
+    if (ik && s.actief) blokken.push(blokBadges(badges(ik, st.profiel.id, { blakers, proosten, bezwaren, vanaf: s.start, indieningen })));
     blokken.push(h('a', { class: 'klein uitleg', href: '#/muur', text: '📸 Bekijk de fotomuur →' }));
     return blokken;
   }
@@ -666,10 +705,11 @@
       b.status === 'ingelost' ? proostKnop(b, proosten) : null,
       isCommissie() && b.speler_id !== ik ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
         onclick: async () => { try { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`, () => vraag(sb.from('blakers').update({ status: b.status }).eq('id', b.id))); toon(); } catch (e) { melding(e.message); } } })
-        : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }));
+        : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }),
+      isCommissie() && b.speler_id !== ik ? h('button', { class: 'prullenbak', type: 'button', 'aria-label': `Blaker van ${spelerNaam(b.speler_id)} verwijderen`, title: 'Verwijderen', onclick: () => verwijderBlaker(b) }, '🗑') : null);
     blokken.push(kaart({}, kaartKop('Alle blakers', `${blakers.length}`), blakers.length ? blakers.slice(0, 15).map(lijst) : h('p', { class: 'leeg', text: 'Nog geen blakers.' }),
       blakers.length > 15 ? h('details', { class: 'uitklap' }, h('summary', { text: `Ouder (${blakers.length - 15})` }), blakers.slice(15).map(lijst)) : null,
-      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open. Je eigen blakers kun je niet zelf wijzigen.' }) : null));
+      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open. Met 🗑 verwijder je een blaker helemaal (bijvoorbeeld per ongeluk gegeven). Je eigen blakers kun je niet zelf wijzigen.' }) : null));
     blokken.push(...vj.filter((k) => k.classList.contains('vj-leeg')));
     blokken.push(h('div', { class: 'raster2 snelknoppen' }, h('a', { class: 'kaart rij', href: '#/muur' }, h('b', { class: 'groei', text: '📸 Fotomuur' }), h('span', { text: '→' })),
       h('a', { class: 'kaart rij', href: '#/wrapped' }, h('b', { class: 'groei', text: '🎁 Mijn seizoen' }), h('span', { text: '→' }))));
@@ -682,6 +722,27 @@
     })));
     if (isCommissie()) blokken.push(h('a', { class: 'klein uitleg', href: '#/seizoen', text: 'Seizoen afsluiten (einde seizoen) →' }));
     return blokken;
+  }
+  // Blaker helemaal verwijderen: alleen na het typen van VERWIJDEREN; het hele team krijgt een melding
+  function verwijderBlaker(b) {
+    const veld = h('input', { type: 'text', id: 'verwijder-bevestig', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'VERWIJDEREN' });
+    const knop = h('button', { class: 'knop gevaar', type: 'submit', text: 'Definitief verwijderen', disabled: true });
+    veld.addEventListener('input', () => { knop.disabled = veld.value.trim() !== 'VERWIJDEREN'; });
+    const dlg = h('dialog', { class: 'venster', 'aria-labelledby': 'verwijder-titel' },
+      h('form', { method: 'dialog', onsubmit: async (e) => {
+        e.preventDefault();
+        if (veld.value.trim() !== 'VERWIJDEREN') return;
+        knop.disabled = true;
+        try { await vraag(sb.rpc('verwijder_blaker', { p_id: b.id, p_bevestiging: veld.value.trim() })); dlg.close(); melding('Blaker verwijderd'); toon(); }
+        catch (err) { knop.disabled = false; melding(err.message); }
+      } },
+        h('h2', { id: 'verwijder-titel', text: '🗑 Blaker verwijderen?' }),
+        h('p', {}, h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.status}`),
+        h('p', { class: 'klein', text: 'De blaker verdwijnt helemaal, met de bijbehorende inlosfoto, bezwaren en proosten. Dit kan niet ongedaan worden gemaakt. Het hele team krijgt een melding en het staat in het logboek. Wil je hem alleen laten vervallen? Tik dan op het label.' }),
+        h('label', { class: 'veld', for: 'verwijder-bevestig' }, 'Typ VERWIJDEREN om te bevestigen', veld),
+        h('div', { class: 'knoppen' }, h('button', { class: 'knop stil', type: 'button', text: 'Annuleren', onclick: () => dlg.close() }), knop)));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg); dlg.showModal(); setTimeout(() => veld.focus(), 50);
   }
   // Proosten op een ingeloste blaker (🍻), één per persoon
   function proostKnop(b, proosten) {
@@ -724,7 +785,7 @@
       h('div', { class: 'bierteller' }, tegel(open.length, 'open'), tegel(dit.filter((b) => b.status === 'ingelost').length, 'ingelost dit seizoen'), tegel(dit.length, 'gekregen dit seizoen')),
       open.length ? h('a', { class: 'knop', href: '#/indienen', text: `📸 ${open.length} inlossen met een foto` }) : h('p', { class: 'status-goed', text: '✅ Niets open. Netjes!' }),
       h('a', { class: 'kaart rij wrapped-link', href: '#/wrapped' }, h('span', { class: 'groei' }, h('b', { text: '🎁 Mijn seizoen in cijfers' }), h('span', { class: 'sub', text: 'favoriete overtreding, snelste inlossing, blakermaatje…' })), h('span', { text: '→' })),
-      blokBadges(badges(ik, st.profiel.id, { blakers: alle, proosten, bezwaren, vanaf })),
+      blokBadges(badges(ik, st.profiel.id, { blakers: alle, proosten, bezwaren, vanaf, indieningen })),
       kaart({}, kaartKop('Al mijn blakers', `${mijn.length}`), mijn.length ? mijn.map(rij) : h('p', { class: 'leeg', text: 'Nog nooit een blaker gehad. Respect.' })),
     ];
   }
