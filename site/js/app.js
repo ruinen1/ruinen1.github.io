@@ -998,8 +998,32 @@
     const [spelers, metBlakers, metAccount] = await Promise.all([
       vraag(sb.from('spelers').select('*').order('actief', { ascending: false }).order('naam')),
       vraag(sb.from('blakers').select('speler_id')).then((l) => new Set(l.map((x) => x.speler_id))).catch(() => new Set()),
-      vraag(sb.from('profielen').select('speler_id')).then((l) => new Set(l.map((x) => x.speler_id).filter(Boolean))).catch(() => new Set()),
+      vraag(sb.from('profielen').select('id,naam,email,speler_id,status')).catch(() => []),
     ]);
+    const accounts = metAccount;
+    const accountVan = (sid) => accounts.find((p) => p.speler_id === sid);
+    const accountNaam = (p) => (p.naam && p.naam !== p.email ? `${p.naam} (${p.email})` : p.email) + (p.status !== 'actief' ? ' · geblokkeerd' : '');
+    // Account aan een speler koppelen of ontkoppelen (direct opgeslagen)
+    const blokAccount = (s) => {
+      const huidig = accountVan(s.id);
+      const vrij = accounts.filter((p) => !p.speler_id || p.speler_id === s.id).sort((a, b) => accountNaam(a).localeCompare(accountNaam(b)));
+      const keuze = h('select', { id: 'acc-' + s.id }, h('option', { value: '', text: huidig ? 'Ontkoppelen (geen account)' : 'Geen account' }),
+        vrij.map((p) => h('option', { value: p.id, text: accountNaam(p), selected: p.id === huidig?.id })));
+      keuze.addEventListener('change', async () => {
+        const nieuw = keuze.value || null;
+        if ((nieuw || null) === (huidig?.id || null)) return;
+        const doel = accounts.find((p) => p.id === nieuw);
+        if (!confirm(nieuw ? `${accountNaam(doel)} koppelen aan ${s.naam}? Die persoon ziet dan "Mijn blakers" van ${s.naam} en kan zijn blakers inlossen.` : `Account ${accountNaam(huidig)} loskoppelen van ${s.naam}?`)) { keuze.value = huidig?.id || ''; return; }
+        try {
+          if (huidig) await vraag(sb.from('profielen').update({ speler_id: null }).eq('id', huidig.id));
+          if (nieuw) await vraag(sb.from('profielen').update({ speler_id: s.id }).eq('id', nieuw));
+          melding(nieuw ? `Gekoppeld aan ${s.naam}` : 'Losgekoppeld'); await laadGebruiker(); toon();
+        } catch (e) { melding(e.message); keuze.value = huidig?.id || ''; }
+      });
+      return [h('label', { class: 'veld', for: 'acc-' + s.id }, 'Account', keuze),
+        vrij.length || huidig ? h('p', { class: 'klein uitleg', text: 'Alleen accounts die nog aan geen speler gekoppeld zijn staan in de lijst. Wordt direct opgeslagen.' })
+          : h('p', { class: 'klein uitleg', text: 'Alle accounts zijn al aan een speler gekoppeld. Nieuwe accounts komen via een toegangsaanvraag.' })];
+    };
     const naam = h('input', { type: 'text', id: 'sp-naam', maxlength: 60 });
     const schakel = (s, veld, label) => h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(!!s[veld]), 'aria-label': `${s.naam}: ${label}`,
       onclick: async () => { await vraag(sb.from('spelers').update({ [veld]: !s[veld] }).eq('id', s.id)); await laadGebruiker(); toon(); } }, h('span'));
@@ -1013,12 +1037,12 @@
         } })),
       kaart({}, kaartKop('Spelers', 'actief · gast'), h('p', { class: 'klein', text: 'Niet-actieve spelers en gasten tellen niet mee voor de verjaardagsblaker. Met 🗑 verwijder je een speler; heeft hij blakers of een account, zet hem dan op niet actief.' }),
         spelers.map((s) => {
-          const rij = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: s.naam }), h('span', { class: 'sub', text: [s.functie, s.aangemaakt_door === 'ophaaltaak' ? 'automatisch' : null, s.verjaardag_dag ? '🎂 ' + verjaardagTekst(s) : null].filter(Boolean).join(' · ') })),
+          const rij = h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: s.naam }), h('span', { class: 'sub', text: [accountVan(s.id) ? '👤 ' + (accountVan(s.id).naam || accountVan(s.id).email) : 'geen account', s.functie, s.aangemaakt_door === 'ophaaltaak' ? 'automatisch' : null, s.verjaardag_dag ? '🎂 ' + verjaardagTekst(s) : null].filter(Boolean).join(' · ') })),
             h('span', { class: 'knoppen' }, schakel(s, 'actief', 'actief'), schakel(s, 'gast', 'gast')),
             icoonKnop(ICOON.potlood, `${s.naam} bewerken`, () => { open.speler = open.speler === s.id ? null : s.id; toon(); }),
             h('button', { class: 'prullenbak', type: 'button', 'aria-label': `${s.naam} verwijderen`, title: 'Verwijderen', onclick: () => {
               if (metBlakers.has(s.id)) return melding(`${s.naam} heeft blakers en kan niet worden verwijderd. Zet hem op niet actief.`);
-              if (metAccount.has(s.id)) return melding(`Aan ${s.naam} is een account gekoppeld; verwijderen kan niet. Zet hem op niet actief.`);
+              if (accountVan(s.id)) return melding(`Aan ${s.naam} is een account gekoppeld; verwijderen kan niet. Zet hem op niet actief.`);
               bevestigVerwijderen({ titel: '🗑 Speler verwijderen?', wat: [h('b', { text: s.naam })],
                 uitleg: 'De speler verdwijnt uit de spelerslijst. Het team krijgt een melding en het staat in het logboek. Heeft hij nog wedstrijdgegevens van de oude teamsite, dan weigert de app en kun je hem op niet actief zetten.',
                 actie: (w) => sb.rpc('verwijder_speler', { p_id: s.id, p_bevestiging: w }), klaar: 'Speler verwijderd', na: laadGebruiker });
@@ -1028,6 +1052,7 @@
           const [kiezer, waarde] = verjaardagKiezer(s, 'vj-' + s.id);
           return h('div', { class: 'kaart bewerk', style: null }, rij,
             h('label', { class: 'veld' }, 'Naam', naamVeld),
+            blokAccount(s),
             s.verjaardag_dag ? h('p', { class: 'klein', text: `🔒 Verjaardag ${verjaardagTekst(s)} staat vast. Wijzigen kan alleen via een verzoek van de speler, goedgekeurd door de commissieleider.` })
               : [h('span', { class: 'veld' }, 'Verjaardag (alleen dag en maand; staat daarna vast)'), kiezer],
             h('div', { class: 'knoppen' },
