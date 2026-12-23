@@ -1,6 +1,6 @@
 // Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens)
 // en laat pushmeldingen zien.
-const VERSIE = 'r1-shell-v22';
+const VERSIE = 'r1-shell-v23';
 const BESTANDEN = ['./', 'index.html', 'blakers/', 'blakers/manifest.webmanifest', 'blakers/icons/blakers-192.png', 'css/site.css', 'js/app.js', 'js/config.js', 'js/thema.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
@@ -23,15 +23,36 @@ self.addEventListener('fetch', (e) => {
 });
 
 // Pushmelding tonen. De inhoud komt van onze eigen functie 'meldingen'.
+// Meldingen van dezelfde soort worden samengevoegd tot één melding ("🍺 3 nieuwe blakers") zolang de vorige nog op het scherm staat.
+// Meldingen met knoppen (toegangsaanvragen) en beveiligingsmeldingen blijven altijd los.
+const GROEPTITEL = {
+  blaker_nieuw: (n) => `🍺 ${n} nieuwe blakers`, inlossen: (n) => `📸 ${n} meldingen over inlossingen`, bezwaar: (n) => `⚖️ ${n} meldingen over bezwaren`,
+  wijziging: (n) => `✏️ ${n} wijzigingen door de commissie`, verjaardag: (n) => `🎂 ${n} verjaardagsmeldingen`, herinnering: (n) => `⏰ ${n} herinneringen`,
+};
+const LOS = ['beveiliging', 'toegang'];
+async function toonMelding(m) {
+  const url = typeof m.url === 'string' && m.url.startsWith(self.registration.scope) ? m.url : self.registration.scope;
+  const acties = Array.isArray(m.acties) ? m.acties.filter((x) => ['ja', 'nee', 'goed', 'af'].includes(x?.action)).slice(0, 2).map((x) => ({ action: x.action, title: String(x.title).slice(0, 30) })) : [];
+  const basis = { icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' };
+  if (acties.length || !m.soort || LOS.includes(m.soort)) {
+    return self.registration.showNotification(m.titel || 'Ruinen 1', { ...basis, body: m.tekst || '', tag: m.tag || undefined, data: { url }, actions: acties });
+  }
+  const tag = 'groep-' + m.soort;
+  const oud = (await self.registration.getNotifications({ tag }))[0];
+  const items = [...(oud?.data?.items || []), { titel: m.titel || '', tekst: m.tekst || '' }].slice(-8);
+  if (items.length === 1) {
+    return self.registration.showNotification(m.titel || 'Ruinen 1', { ...basis, body: m.tekst || '', tag, renotify: true, data: { url, items } });
+  }
+  const kort = (t) => (t.length > 90 ? t.slice(0, 88) + '…' : t);
+  const regels = items.slice().reverse().slice(0, 5).map((x) => '• ' + kort(m.soort === 'blaker_nieuw' ? x.tekst : `${x.titel.replace(/^\S+\s/, '')}: ${x.tekst}`));
+  if (items.length > 5) regels.push(`en nog ${items.length - 5}…`);
+  const titel = (GROEPTITEL[m.soort] || ((n) => `🔔 ${n} nieuwe meldingen`))(items.length);
+  return self.registration.showNotification(titel, { ...basis, body: regels.join('\n'), tag, renotify: true, data: { url: items.length > 1 ? self.registration.scope : url, items } });
+}
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch { m = { tekst: e.data ? e.data.text() : '' }; }
-  const url = typeof m.url === 'string' && m.url.startsWith(self.registration.scope) ? m.url : self.registration.scope;
-  e.waitUntil(self.registration.showNotification(m.titel || 'Ruinen 1', {
-    body: m.tekst || '', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', tag: m.tag || undefined, data: { url },
-    // Snelle knoppen (bijv. ✅ Ik ben erbij / ❌ Kan niet); alleen bekende acties
-    actions: Array.isArray(m.acties) ? m.acties.filter((x) => ['ja', 'nee', 'goed', 'af'].includes(x?.action)).slice(0, 2).map((x) => ({ action: x.action, title: String(x.title).slice(0, 30) })) : [],
-  }));
+  e.waitUntil(toonMelding(m));
 });
 // Tikken op de melding: open (of focus) de site op de juiste pagina
 self.addEventListener('notificationclick', (e) => {

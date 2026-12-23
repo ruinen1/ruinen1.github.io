@@ -64,7 +64,7 @@ async function stuur(profielen: string[] | null, soort: string, b: Bericht) {
     if (!mag.has(a.profiel_id)) continue;
     try {
       await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } },
-        JSON.stringify({ titel: b.titel, tekst: b.tekst, url: b.url ?? SITE, tag: b.tag, acties: b.acties }), { TTL: 6 * 3600, urgency: 'normal' });
+        JSON.stringify({ titel: b.titel, tekst: b.tekst, url: b.url ?? SITE, tag: b.tag, acties: b.acties, soort }), { TTL: 6 * 3600, urgency: 'normal' });
       n++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
