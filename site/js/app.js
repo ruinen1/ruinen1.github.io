@@ -188,6 +188,7 @@
   }
   const WEEKDAGEN = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
   // ---------- Pushmeldingen ----------
+  // [sleutel, label, uitleg, groep]; groep bepaalt voor wie de schakelaar zichtbaar is
   const SOORTEN_MELDING = [
     ['blaker_nieuw', '🍺 Nieuwe blakers', 'wie er een blaker krijgt'],
     ['inlossen', '📸 Inlossingen', 'foto ingediend, goed- of afgekeurd'],
@@ -197,8 +198,12 @@
     ['koning', '👑 Inloskoning', 'als iemand de kroon pakt'],
     ['regels', '📜 Regels en seizoen', 'regel gewijzigd, regel van de week/maand, seizoen afgesloten'],
     ['overzicht', '📊 Weekoverzicht', 'zondagavond'],
-    ['herinnering', '⏰ Herinneringen voor jou', 'je eigen open blakers, verjaardag invullen'],
+    ['herinnering', '⏰ Herinneringen', 'je eigen open blakers, verjaardag invullen', 'jij'],
+    ['beveiliging', '🔐 Inloggen met je wachtwoord', 'seintje als er met jouw wachtwoord wordt ingelogd (aanrader: laat aan)', 'jij'],
+    ['toegang', '👤 Toegangsaanvragen', 'iemand vraagt toegang tot de app; goedkeuren kan vanuit de melding', 'beheer'],
   ];
+  const MELDINGGROEPEN = [['', 'Voor het hele team', 'Iedereen in het team krijgt deze, zodat alles zichtbaar is.'], ['jij', 'Alleen over jou', ''], ['beheer', 'Alleen voor beheerders', '']];
+  const mijnSoorten = () => SOORTEN_MELDING.filter(([, , , g]) => g !== 'beheer' || isBeheerder());
   const naarBytes = (b64) => { const p = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); };
   const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   async function blokMeldingen() {
@@ -234,14 +239,19 @@
       try { await vraag(sb.from('push_abonnementen').update({ soorten: nieuw }).eq('endpoint', rij.endpoint)); toon(); } catch (e) { melding(e.message); }
     };
     bewaar('r1-push', '1');
-    const aantalAan = SOORTEN_MELDING.filter(([k]) => rij.soorten.includes(k)).length;
+    const lijst = mijnSoorten();
+    const aantalAan = lijst.filter(([k]) => rij.soorten.includes(k)).length;
     const alles = async (aan) => { try { await vraag(sb.from('push_abonnementen').update({ soorten: aan ? SOORTEN_MELDING.map(([k]) => k) : [] }).eq('endpoint', rij.endpoint)); toon(); } catch (e) { melding(e.message); } };
     return kaart({}, kop, h('p', { class: 'status-goed', text: '✅ Meldingen staan aan op dit apparaat' }),
-      h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Welke meldingen wil je?' }), h('span', { class: 'sub', text: `${aantalAan} van ${SOORTEN_MELDING.length} aan · alles blijft ook in de lijst in de app staan` })),
-        h('button', { class: 'linkknop', type: 'button', text: aantalAan === SOORTEN_MELDING.length ? 'Alles uit' : 'Alles aan', onclick: () => alles(aantalAan !== SOORTEN_MELDING.length) })),
-      SOORTEN_MELDING.map(([k, label, uitleg]) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('span', { class: 'klein-tekst', text: label }), h('span', { class: 'sub', text: uitleg })),
-        h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(rij.soorten.includes(k)), 'aria-label': label, onclick: () => zet(k) }, h('span')))),
-      h('p', { class: 'klein uitleg', text: '🔐 Meldingen over inloggen met je wachtwoord (en voor beheerders: toegangsaanvragen) krijg je altijd.' }),
+      h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('b', { text: 'Welke meldingen wil je?' }), h('span', { class: 'sub', text: `${aantalAan} van ${lijst.length} aan · alles blijft ook in de lijst in de app staan` })),
+        h('button', { class: 'linkknop', type: 'button', text: aantalAan === lijst.length ? 'Alles uit' : 'Alles aan', onclick: () => alles(aantalAan !== lijst.length) })),
+      MELDINGGROEPEN.map(([g, titel, uitleg]) => {
+        const items = lijst.filter(([, , , gg]) => (gg || '') === g);
+        if (!items.length) return null;
+        return [h('h3', { class: 'label meldinggroep', text: titel }), uitleg ? h('p', { class: 'klein uitleg', text: uitleg }) : null,
+          items.map(([k, label, sub]) => h('div', { class: 'rij' }, h('span', { class: 'groei' }, h('span', { class: 'klein-tekst', text: label }), h('span', { class: 'sub', text: sub })),
+            h('button', { class: 'schakel', role: 'switch', 'aria-checked': String(rij.soorten.includes(k)), 'aria-label': label, onclick: () => zet(k) }, h('span'))))];
+      }),
       h('div', { class: 'knoppen' },
         h('button', { class: 'knop stil klein-knop', text: 'Stuur testmelding', onclick: async () => {
           const { data, error } = await sb.functions.invoke('meldingen', { body: { actie: 'test' } });

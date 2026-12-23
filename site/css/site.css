@@ -458,3 +458,4 @@ dialog.venster .knop.gevaar:disabled { opacity: .4; }
 .statuskeuze { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--lijn); background: none; color: inherit; font: inherit; cursor: pointer; }
 .statuskeuze[aria-pressed="true"] { border-color: var(--blauw); background: rgba(31, 79, 191, .08); }
 .statuskeuze .sub { font-size: 13px; color: var(--stil); }
+.meldinggroep { margin: 16px 0 2px; }

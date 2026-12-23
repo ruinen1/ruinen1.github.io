@@ -221,7 +221,7 @@ async function aanvraag(id: string) {
   const { data: a } = await db.from('toegangsaanvragen').select('naam,status,aangevraagd_op').eq('id', id).maybeSingle();
   if (!a || a.status !== 'open' || !await eersteKeer(`aanvraag:${id}:${a.aangevraagd_op}`)) return 0;
   const { data: b } = await db.from('profielen').select('id').eq('rol', 'beheerder').eq('status', 'actief');
-  return stuur((b ?? []).map((x) => x.id), 'altijd', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Toestaan of afwijzen kan direct vanuit deze melding.`, url: SITE + `#/beheer/toegang?aanvraag=${encodeURIComponent(id)}`, tag: `aanvraag-${id}`,
+  return stuur((b ?? []).map((x) => x.id), 'toegang', { titel: '👤 Nieuwe aanvraag', tekst: `${a.naam} vraagt toegang tot de app. Toestaan of afwijzen kan direct vanuit deze melding.`, url: SITE + `#/beheer/toegang?aanvraag=${encodeURIComponent(id)}`, tag: `aanvraag-${id}`,
     acties: [{ action: 'goed', title: '✅ Toestaan' }, { action: 'af', title: '❌ Afwijzen' }] });
 }
 // Regel toegevoegd, gewijzigd of gearchiveerd: het hele team krijgt een melding (met de oude versie erbij)
@@ -276,7 +276,7 @@ async function inlog(b: { gebruiker?: string; op?: string; apparaat?: string }) 
   const { data: p } = await db.from('profielen').select('id,status').eq('id', uid).maybeSingle();
   if (!p || p.status !== 'actief') return 0;
   const tekst = `Er is ingelogd met je wachtwoord op ${dag(op)} om ${tijd(op)}, met ${apparaatNaam(String(b.apparaat ?? ''))}. Was jij dit? Dan hoef je niets te doen. Was jij dit niet? Wijzig dan meteen je wachtwoord bij Mijn instellingen en laat het een beheerder weten.`;
-  const n = await stuur([uid], 'altijd', { titel: '🔐 Ingelogd met je wachtwoord', tekst, url: BLAKERS + '#/instellingen', tag: `inlog-${op.getTime()}` });
+  const n = await stuur([uid], 'beveiliging', { titel: '🔐 Ingelogd met je wachtwoord', tekst, url: BLAKERS + '#/instellingen', tag: `inlog-${op.getTime()}` });
   try {
     const { data: u } = await db.auth.admin.getUserById(uid);
     if (u?.user?.email) await mail(u.user.email, 'Er is ingelogd met je wachtwoord', tekst, { tekst: 'Naar Mijn instellingen', url: BLAKERS + '#/instellingen' });

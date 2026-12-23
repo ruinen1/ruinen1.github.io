@@ -59,7 +59,7 @@ def antwoord(route):
                 'trainingsschema': [dict(id='s1', weekdag=2, begintijd='19:30:00', eindtijd='21:00:00', locatie='Sportpark De Wolfsakker'), dict(id='s2', weekdag=4, begintijd='19:30:00', eindtijd='21:00:00', locatie=None)],
                 'afmeldingen': [dict(wedstrijd_id=F['wedstrijden'][3]['id'], speler_id=F['spelers'][0]['id'], antwoord='ja'), dict(wedstrijd_id=F['wedstrijden'][3]['id'], speler_id=F['spelers'][1]['id'], antwoord='nee')],
                 'afmeldredenen': [dict(wedstrijd_id=F['wedstrijden'][3]['id'], speler_id=F['spelers'][1]['id'], reden='Bruiloft')],
-                'push_abonnementen': [], 'motm_stemmen': [],
+                'push_abonnementen': ([dict(endpoint='https://push.voorbeeld/1', profiel_id=UID, soorten=['blaker_nieuw', 'inlossen', 'regels', 'herinnering', 'beveiliging', 'toegang'])] if __import__('os').environ.get('PUSHAAN') else []), 'motm_stemmen': [],
                 'blaker_proosten': [dict(blaker_id='b2', profiel_id='22222222-2222-2222-2222-222222222222')], 'blaker_seizoenen': [dict(seizoen='2025-2026', klassement=[dict(speler_id='x', naam='Speler Een', aantal=7), dict(speler_id='y', naam='Speler Twee', aantal=5)], ingelost=9)],
                 'verjaardag_verzoeken': [dict(id='v1', speler_id=F['spelers'][1]['id'], oud_dag=3, oud_maand=3, dag=4, maand=3, reden='Typfout', status='open', ingediend_op='2026-12-18T10:00:00+00:00')],
                 'blaker_bezwaren': [dict(id='z1', blaker_id='b1', speler_id=F['spelers'][int(__import__('os').environ.get('Z1', '0'))]['id'], reden='Ik was er wel op tijd', status='open', ingediend_op='2026-12-18T10:00:00+00:00'), dict(id='z2', blaker_id='b2', speler_id=F['spelers'][1]['id'], reden='Niet eerlijk', status='afgewezen', toelichting='Wel te laat', beslist_door_naam='Speler Een', ingediend_op='2026-12-02T10:00:00+00:00')],
@@ -90,6 +90,7 @@ with sync_playwright() as p:
         pg.context.route('**/*.supabase.co/**', antwoord)
         if ROL != 'anon': pg.context.add_init_script(f"localStorage.setItem('sb-fjflshepxnizrcrhxgqs-auth-token', {json.dumps(json.dumps(sessie))});")
     if os.environ.get('DATUM'): pg.clock.set_fixed_time(datetime.datetime.fromisoformat(os.environ['DATUM']))
+    if os.environ.get('PUSHAAN'): pg.add_init_script("Object.defineProperty(window,'PushManager',{value:function(){}});window.Notification=window.Notification||function(){};navigator.serviceWorker&&Object.defineProperty(navigator.serviceWorker,'ready',{get:()=>Promise.resolve({pushManager:{getSubscription:()=>Promise.resolve({endpoint:'https://push.voorbeeld/1'})}})});")
     if os.environ.get('ALSAPP'): pg.add_init_script("const _m=window.matchMedia.bind(window);window.matchMedia=(q)=>q.includes('standalone')?{matches:true,media:q,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}}:_m(q);Object.defineProperty(Notification,'permission',{get:()=>'default'});")
     if os.environ.get('ONLINE'):
         def ws(w):
