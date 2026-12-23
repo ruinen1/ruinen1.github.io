@@ -452,3 +452,9 @@ dialog.venster .knop.gevaar { background: var(--rood) !important; color: #fff !i
 dialog.venster .knop.gevaar:disabled { opacity: .4; }
 .badge.aan.schande { background: linear-gradient(160deg, rgba(180, 35, 24, .16), var(--grond)); box-shadow: inset 0 0 0 1px rgba(180, 35, 24, .4); }
 .badge.schande:not(.aan) .icoon { filter: grayscale(1); }
+/* Blaker geven als knop, status kiezen in een venster */
+.knop.geef-knop { display: flex; width: 100%; justify-content: center; margin-bottom: 12px; text-decoration: none; }
+.statuskeuzes { display: flex; flex-direction: column; gap: 8px; }
+.statuskeuze { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--lijn); background: none; color: inherit; font: inherit; cursor: pointer; }
+.statuskeuze[aria-pressed="true"] { border-color: var(--blauw); background: rgba(31, 79, 191, .08); }
+.statuskeuze .sub { font-size: 13px; color: var(--stil); }

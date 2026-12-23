@@ -598,7 +598,6 @@
   }
 
   const BLAKER_KLEUR = { open: '', ingelost: ' groen', vervallen: ' grijs' };
-  const BLAKER_VOLGENDE = { open: 'ingelost', ingelost: 'vervallen', vervallen: 'open' };
   async function paginaBlakers() {
     if (!isTeamlid()) return paginaInloggen();
     const [blakers, regels, bezwaren, seizoenen] = await Promise.all([
@@ -698,18 +697,18 @@
       rang.slice(0, 10).map(([id, n], i) => h('div', { class: 'rij' + (id === ik ? ' ik' : '') }, h('span', { class: 'nr', text: i === 0 ? '🍺' : i + 1 }), h('b', { class: 'groei', text: naamK(id) }), h('span', { class: 'cijfer', text: `${n}×` })))));
     blokken.push(blokRegelVanNu(regels, blakers, vanaf));
     blokken.push(...tussen);
-    if (isCommissie() && regels.length) blokken.push(blokBlakerGeven(regels, blakers));
+    if (isCommissie() && regels.length) blokken.push(h('a', { class: 'knop geef-knop', href: '#/geven' }, '➕ Blaker geven'));
     const lijst = (b) => h('div', { class: 'rij' },
       h('span', {}, h('b', { text: naamK(b.speler_id) }), h('span', { class: 'sub' }, `${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.reden}${b.toelichting ? ' · ' + b.toelichting : ''}${b.gegeven_door ? ' · door ' + b.gegeven_door : ''}${bezwaarVan(b) ? ' · bezwaar ' + bezwaarVan(b).status : ''}`, b.status === 'open' ? [' · ', openLabel(b)] : null)),
       b.foto_pad && fotoUrl[b.foto_pad] ? h('a', { href: fotoUrl[b.foto_pad], target: '_blank', rel: 'noopener', class: 'duimnagel', title: 'Foto bekijken' }, h('img', { src: fotoUrl[b.foto_pad], alt: 'Foto bij de blaker' })) : null,
       b.status === 'ingelost' ? proostKnop(b, proosten) : null,
-      isCommissie() && b.speler_id !== ik ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Tik om de status te wijzigen', text: b.status,
-        onclick: async () => { try { const nieuw = BLAKER_VOLGENDE[b.status]; await vraag(sb.from('blakers').update({ status: nieuw }).eq('id', b.id)); melding(`Blaker ${nieuw}`, () => vraag(sb.from('blakers').update({ status: b.status }).eq('id', b.id))); toon(); } catch (e) { melding(e.message); } } })
+      isCommissie() && b.speler_id !== ik ? h('button', { class: 'etiket tik' + BLAKER_KLEUR[b.status], 'aria-label': `Status ${b.status}, tik om te wijzigen`, title: 'Status wijzigen', text: `${b.status} ▾`,
+        onclick: () => wijzigStatus(b) })
         : h('span', { class: 'etiket' + BLAKER_KLEUR[b.status], text: b.status }),
       isCommissie() && b.speler_id !== ik ? h('button', { class: 'prullenbak', type: 'button', 'aria-label': `Blaker van ${spelerNaam(b.speler_id)} verwijderen`, title: 'Verwijderen', onclick: () => verwijderBlaker(b) }, '🗑') : null);
     blokken.push(kaart({}, kaartKop('Alle blakers', `${blakers.length}`), blakers.length ? blakers.slice(0, 15).map(lijst) : h('p', { class: 'leeg', text: 'Nog geen blakers.' }),
       blakers.length > 15 ? h('details', { class: 'uitklap' }, h('summary', { text: `Ouder (${blakers.length - 15})` }), blakers.slice(15).map(lijst)) : null,
-      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om te wisselen: open → ingelost → vervallen → open. Met 🗑 verwijder je een blaker helemaal (bijvoorbeeld per ongeluk gegeven). Je eigen blakers kun je niet zelf wijzigen.' }) : null));
+      isCommissie() && blakers.length ? h('p', { class: 'klein', text: 'Tik op het label om de status te wijzigen (je kiest en bevestigt in een venster). Met 🗑 verwijder je een blaker helemaal (bijvoorbeeld per ongeluk gegeven). Je eigen blakers kun je niet zelf wijzigen.' }) : null));
     blokken.push(...vj.filter((k) => k.classList.contains('vj-leeg')));
     blokken.push(h('div', { class: 'raster2 snelknoppen' }, h('a', { class: 'kaart rij', href: '#/muur' }, h('b', { class: 'groei', text: '📸 Fotomuur' }), h('span', { text: '→' })),
       h('a', { class: 'kaart rij', href: '#/wrapped' }, h('b', { class: 'groei', text: '🎁 Mijn seizoen' }), h('span', { text: '→' }))));
@@ -728,6 +727,32 @@
     bevestigVerwijderen({ titel: '🗑 Blaker verwijderen?', wat: [h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')} · ${b.status}`],
       uitleg: 'De blaker verdwijnt helemaal, met de bijbehorende inlosfoto, bezwaren en proosten. Dit kan niet ongedaan worden gemaakt. Het hele team krijgt een melding en het staat in het logboek. Wil je hem alleen laten vervallen? Tik dan op het label.',
       actie: (w) => sb.rpc('verwijder_blaker', { p_id: b.id, p_bevestiging: w }), klaar: 'Blaker verwijderd' });
+  }
+  // Status wijzigen: eerst kiezen, dan bevestigen (niet meer per ongeluk met één tik)
+  const STATUS_UITLEG = { open: 'Moet nog worden ingelost', ingelost: 'Is betaald / geleverd', vervallen: 'Telt niet meer mee (bijv. kwijtgescholden)' };
+  function wijzigStatus(b) {
+    let keuze = b.status;
+    const knop = h('button', { class: 'knop', type: 'submit', text: 'Wijzigen', disabled: true });
+    const opties = ['open', 'ingelost', 'vervallen'].map((st_) => h('button', { type: 'button', class: 'statuskeuze', 'aria-pressed': String(st_ === b.status), onclick: (ev) => {
+      keuze = st_; opties.forEach((o) => o.setAttribute('aria-pressed', String(o === ev.currentTarget))); knop.disabled = keuze === b.status;
+    } }, h('span', { class: 'etiket' + BLAKER_KLEUR[st_], text: st_ }), h('span', { class: 'sub', text: st_ === b.status ? `${STATUS_UITLEG[st_]} · huidig` : STATUS_UITLEG[st_] })));
+    const dlg = h('dialog', { class: 'venster', 'aria-labelledby': 'status-titel' },
+      h('form', { method: 'dialog', onsubmit: async (e) => {
+        e.preventDefault();
+        if (keuze === b.status) return;
+        knop.disabled = true;
+        try {
+          await vraag(sb.from('blakers').update({ status: keuze }).eq('id', b.id)); dlg.close();
+          melding(`Blaker ${keuze}`, () => vraag(sb.from('blakers').update({ status: b.status }).eq('id', b.id))); toon();
+        } catch (err) { knop.disabled = false; melding(err.message); }
+      } },
+        h('h2', { id: 'status-titel', text: 'Status wijzigen' }),
+        h('p', {}, h('b', { text: spelerNaam(b.speler_id) }), ` · ${b.reden} · ${new Date(b.datum).toLocaleDateString('nl-NL')}`),
+        h('div', { class: 'statuskeuzes', role: 'group', 'aria-label': 'Nieuwe status' }, opties),
+        h('p', { class: 'klein uitleg', text: 'Het hele team krijgt een melding van de wijziging.' }),
+        h('div', { class: 'knoppen' }, h('button', { class: 'knop stil', type: 'button', text: 'Annuleren', onclick: () => dlg.close() }), knop)));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg); dlg.showModal();
   }
   // Algemeen venster: pas na het typen van VERWIJDEREN gaat de rode knop aan
   function bevestigVerwijderen({ titel, wat, uitleg, actie, klaar, na }) {
@@ -849,6 +874,16 @@
     return uit;
   }
   // Snel blakers geven: meerdere spelers tegelijk, met knoppen voor de meest gegeven regels
+  async function paginaGeven() {
+    if (!isTeamlid()) return paginaInloggen();
+    if (!isCommissie()) return kaart({}, h('p', { class: 'leeg', text: 'Blakers geven kan alleen de commissieleider.' }));
+    const [blakers, regels] = await Promise.all([
+      vraag(sb.from('blakers').select('regel_id')),
+      vraag(sb.from('statuten').select('*').eq('gearchiveerd', false).order('volgorde')),
+    ]);
+    if (!regels.length) return kaart({}, h('p', { class: 'leeg', text: 'Er zijn nog geen regels. Voeg eerst regels toe bij Regels.' }));
+    return [blokBlakerGeven(regels, blakers), h('a', { class: 'klein uitleg', href: '#/', text: '← Terug naar de stand' })];
+  }
   function blokBlakerGeven(regels, blakers) {
     const gebruik = {}; blakers.forEach((b) => { if (b.regel_id) gebruik[b.regel_id] = (gebruik[b.regel_id] || 0) + 1; });
     const vaak = [...regels].sort((a, b) => (gebruik[b.id] || 0) - (gebruik[a.id] || 0)).slice(0, 4);
@@ -889,7 +924,7 @@
             if (error) throw new Error(nlFout(error.message));
           }
           await vraag(sb.from('blakers').insert(ids.map((sid) => ({ speler_id: sid, regel_id: r.id, reden: r.tekst, prijs: r.prijs, toelichting: toel.value.trim() || null, foto_pad: pad }))));
-          melding(`${ids.length} blaker${ids.length > 1 ? 's' : ''} gegeven. Het team krijgt één melding.`); toon();
+          melding(`${ids.length} blaker${ids.length > 1 ? 's' : ''} gegeven. Het team krijgt één melding.`); location.hash = '#/';
         } catch (err) { melding(err.message); e.target.disabled = false; }
       } }));
   }
@@ -1431,10 +1466,11 @@
     [/^statuten$/, paginaStatuten, 'Regels'], [/^meer$/, paginaBlakerMeer, 'Meer'], [/^instellingen$/, paginaInstellingen, 'Mijn instellingen'],
     [/^berichten$/, paginaBerichten, 'Meldingen'], [/^inloggen$/, paginaInloggen, 'Inloggen'], [/^app$/, paginaApp, 'Op je beginscherm'],
     [/^beheer$/, paginaBlakerBeheer, 'Beheer'], [/^beheer\/toegang$/, paginaToegang, 'Teamleden en toegang'], [/^beheer\/spelers$/, paginaSpelers, 'Spelerslijst'], [/^beheer\/gebruikers$/, paginaGebruikers, 'Gebruikers en verbruik'],
-    [/^(beheer[/])?logboek$/, paginaLogboek, 'Logboek'], [/^mijn$/, paginaMijn, 'Mijn blakers'], [/^seizoen$/, paginaSeizoen, 'Seizoen afsluiten'],
+    [/^(beheer[/])?logboek$/, paginaLogboek, 'Logboek'], [/^mijn$/, paginaMijn, 'Mijn blakers'], [/^seizoen$/, paginaSeizoen, 'Seizoen afsluiten'], [/^geven$/, paginaGeven, 'Blaker geven'],
     [/^muur$/, paginaMuur, 'Fotomuur'], [/^wrapped(?:\/(\d{4}-\d{4}))?$/, paginaWrapped, 'Mijn seizoen'],
   ];
   let bezig = 0;
+  let vorigeRoute = null;
   async function toon() {
     const nr = ++bezig;
     let route = location.hash.replace(/^#\/?/, '');
@@ -1451,13 +1487,19 @@
     tekenKop('Ruinen 1 · blakers', titel);
     tekenTabbalk(route);
     const main = $('#inhoud');
-    // Duurt het laden even? Dan grijze vlakken in de vorm van kaarten (springt minder dan 'Laden…')
-    const wachter = setTimeout(() => { if (nr === bezig) main.replaceChildren(...skelet()); }, 160);
+    // Zelfde pagina opnieuw tekenen (na een wijziging)? Dan blijft alles staan tot het nieuwe klaar is en houden we de scrollpositie vast
+    const zelfde = route === vorigeRoute && main.childElementCount > 0;
+    const y = window.scrollY;
+    vorigeRoute = route;
+    // Duurt het laden van een nieuwe pagina even? Dan grijze vlakken in de vorm van kaarten (springt minder dan 'Laden…')
+    const wachter = zelfde ? null : setTimeout(() => { if (nr === bezig) main.replaceChildren(...skelet()); }, 160);
     try {
       const blokken = await pagina(arg);
       clearTimeout(wachter);
       if (nr !== bezig) return;
+      if (zelfde) main.style.minHeight = `${main.offsetHeight}px`;   // voorkomt een sprong tijdens het vervangen
       main.replaceChildren(...[blokken].flat(Infinity).filter(Boolean));
+      if (zelfde) { window.scrollTo(0, y); requestAnimationFrame(() => { main.style.minHeight = ''; window.scrollTo(0, y); }); }
     } catch (e) {
       clearTimeout(wachter);
       if (nr !== bezig) return;

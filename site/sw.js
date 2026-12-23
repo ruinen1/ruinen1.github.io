@@ -1,6 +1,6 @@
 // Service worker: bewaart alleen de vaste bestanden van de site (geen spelersgegevens)
 // en laat pushmeldingen zien.
-const VERSIE = 'r1-shell-v20';
+const VERSIE = 'r1-shell-v21';
 const BESTANDEN = ['./', 'index.html', 'blakers/', 'blakers/manifest.webmanifest', 'blakers/icons/blakers-192.png', 'css/site.css', 'js/app.js', 'js/config.js', 'js/thema.js', 'js/vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-96.png', 'icons/icon-192.png',
   'fonts/inter-latin-400-normal.woff2', 'fonts/inter-latin-500-normal.woff2', 'fonts/inter-latin-600-normal.woff2',
